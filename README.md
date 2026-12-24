@@ -1,1 +1,43 @@
-# mega-scanner-9000
+# Official MetroidJohn's Mega Scanner 9000
+
+Take a photo of a page of your Magic: The Gathering binder, and this app knows every card on it. It keeps your collection, with prices in Canadian dollars. It runs in the browser of your phone: https://metroidjohn.github.io/mega-scanner-9000/
+
+## Using it
+
+1. Open the link on your phone. "Install" puts the app on your home screen.
+2. Choose "Any set". The app gets a small fingerprint of every Magic card, about 12 MB, once. After that it also recognizes cards without internet.
+3. Fit a page of 3 by 3 pockets in the grid and tap the round button. A ping means that all cards were recognized. Turn the page and go on, it reads the last one meanwhile. "Single" is for one card at a time, "From photos" for pictures you already have.
+4. Green pockets are saved. Orange ones need a tap to confirm. Tap any pocket to change its card or its set, to add copies or to mark a foil.
+5. The Cards tab has your collection. "Show friends" makes a web page of it with your own photos, "Spreadsheet" a file for Google Sheets or Excel, and "Backup" one file with everything, to keep in Google Drive or to move to another phone.
+
+If your binder is sorted by number, you can also open its set. Then the app shows which cards are missing, and where to get them.
+
+Hold the phone flat above the page. Tilt it slightly if there is glare, and turn on the flashlight if the phone's shadow falls on the page.
+
+## Good to know
+
+- Everything is stored in this browser on this phone. Nothing is uploaded. Clearing the site data deletes it, so make a backup now and then.
+- On pages without a set, every pocket counts as a copy of its own. The same page scanned again is not counted again. A card of the next page that shows through an empty pocket counts once.
+- Foils cannot be told apart reliably from a photo, so cards are saved as regular unless they only exist in foil.
+- The same picture often came out in several sets. The app compares the set symbol and the line at the bottom with the official pictures. Where that is not clear, it says so, and you can tap the card to choose.
+- The sound button in the corner of the camera view goes from a normal ping to off to a joke. For no joke, delete `sounds/own.wav`.
+
+## How it reads a page
+
+1. `js/pockets.js` finds the pockets with two small neural nets (`js/pockets.bin`), trained on drawn pages, that know what any Magic card looks like. `js/edges.js` lays the page straight along the edges of its cards. Single cards have nets of their own, `js/single.js` with `js/single.bin`, and can lie any way round.
+2. `js/search.js` compares each pocket with all 66,000 different pictures: first roughly, by colours, then the 300 likeliest piece by piece, so that glare, a shadow or a finger only costs the pieces it covers.
+3. `js/anypage.js` gives pockets that are still unclear another look, also in a brightened copy of the photo, and `js/byset.js` compares them with all cards of the set the page seems to be from.
+4. `js/anyset.js` picks the set where a picture was printed in several: the one that the rest of the page is from, else one you already have cards of, else the newest. Then `js/which.js` compares the photo with the official pictures of those printings and corrects it.
+5. With a set open, `js/recognize.js` reads the page by the order of its cards first. Anything that is not clear is flagged instead of guessed.
+
+`js/anyset.js` also decides whether two photos show the same page, and `record` and `takeBack` in `js/app.js` do the counting.
+
+## Where the data comes from
+
+Cards, pictures and TCGplayer's market prices are from [Scryfall](https://scryfall.com), the exchange rate from the European Central Bank through [Frankfurter](https://frankfurter.dev), and the lowest TCGplayer listings from [TCGCSV](https://tcgcsv.com). Thank you! The fingerprints, the lowest prices and the lists of the shops are prepared by the Actions of [mtg-binder-scanner](https://github.com/MetroidJohn/mtg-binder-scanner), the app this one grew out of.
+
+Box Search finds the cheapest sealed box or Commander deck of a set, delivered to Ontario. It reads only shops that publish their lists for other pages and whose terms allow it, and links to the others. Prices are a guide. This project is not affiliated with Wizards of the Coast, Scryfall or any store.
+
+## Running it
+
+No build step: serve the folder with any static web server. The camera only works over `https://` or on `localhost`. Tests: `node --test test/*.test.mjs`.
