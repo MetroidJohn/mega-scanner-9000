@@ -47,9 +47,20 @@ export async function clearTest() {
   for (const s of STORES) t.objectStore(s).clear();
   await end.finally(() => d.close());
 }
-// During a test: what the real database holds, as { sets, scans, owned }.
-export async function real() {
-  const d = await connect(REAL), t = d.transaction(STORES), end = done(t), q = STORES.map(s => t.objectStore(s).getAll());
+// All that a database holds, as { sets, scans, owned }.
+async function contents(d) {
+  const t = d.transaction(STORES), end = done(t), q = STORES.map(s => t.objectStore(s).getAll());
   await end.finally(() => d.close());
   return Object.fromEntries(STORES.map((s, i) => [s, q[i].result]));
+}
+// During a test: what the real database holds.
+export const real = async () => contents(await connect(REAL));
+// What Binder Scanner has on this phone, or null if it was never used here. It is only read.
+export async function binder() {
+  const d = await new Promise((ok, no) => {
+    const r = indexedDB.open('binder');
+    r.onupgradeneeded = () => r.transaction.abort(); // it is not there, and is not to be made either
+    r.onsuccess = () => ok(r.result); r.onerror = () => r.error?.name === 'AbortError' ? ok(null) : no(r.error);
+  });
+  return d && contents(d);
 }

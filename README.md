@@ -16,6 +16,7 @@ Hold the phone flat above the page. Tilt it slightly if there is glare, and turn
 
 ## Good to know
 
+- If you used Binder Scanner on the same phone, the app asks once whether to bring those cards over. You find it under "Backup" later, too.
 - Everything is stored in this browser on this phone. Nothing is uploaded. Clearing the site data deletes it, so make a backup now and then.
 - On pages without a set, every pocket counts as a copy of its own. The same page scanned again is not counted again. A card of the next page that shows through an empty pocket counts once.
 - Foils cannot be told apart reliably from a photo, so cards are saved as regular unless they only exist in foil.

@@ -73,19 +73,27 @@ async function elsewhere(c, slot) {
 }
 // A set that is not on this phone is kept with only the cards you have, until you choose it for scanning.
 async function adopt(card) { const s = addCard(await setOf(card.set), card); if (s) await put('sets', s); }
-// On pages without a set, `each` pocket is a copy of its own, so a second one counts too. `one` on the pocket says that it did.
-async function record(slot, pos, each = false) {
+// On pages without a set, `each` pocket is a copy of its own, so a second one counts too. `one` on the pocket says that it did. `twin` is
+// the same pocket on the same page scanned with its set, if that has stood for this card so far (see twinOf): from now on this one does.
+async function record(slot, pos, each = false, twin = null) {
   if (slot.added != null && slot.added !== pos) await takeBack(slot);
   if (typeof pos === 'string') await adopt(cardAt(pos));
   if (pos != null && slot.added !== pos) {
     const c = cardAt(pos), o = owned.get(c.id) || { n: 0, f: 0 };
-    if (o.loose || each || !(o.n + o.f)) {
+    if (each && twin) { twin.slot.added = null; await put('scans', twin.page); slot.added = pos; slot.one = true; }
+    else if (o.loose || each || !(o.n + o.f)) {
       // A copy without a page belongs in this pocket now, so that it goes if the pocket turns out to hold something else.
       await (o.loose ? setCount(c, o.n, o.f, o.loose - 1) : foilOnly(c) ? setCount(c, o.n, o.f + 1) : setCount(c, o.n + 1, o.f));
       slot.added = pos; if (each) slot.one = true;
     }
   }
   slot.card = pos;
+}
+const twinOf = (own, i, id) => { const x = own?.page.slots[i]; return x?.added != null && own.slots[i].status === 'sure' && own.slots[i].card === id ? { page: own.page, slot: x } : null; };
+// The page of a set that is this very page without one, with its cards named by their ids, or null.
+async function ownPage(s) {
+  const lists = new Map((await db.all('sets')).map(l => [l.code, l.cards]));
+  return pockets(s) === 1 ? null : likest([...scans, ...others].filter(o => !mixed(o)).map(o => byId(o, lists)), s);
 }
 async function takeBack(slot) {
     const c = cardAt(slot.added), o = c && owned.get(c.id);
@@ -227,18 +235,7 @@ async function file(r, photo, grid, home) {
   if (before) await bringOver(before, s);
   const twins = others.filter(o => mixed(o) && !o.known && samePage(o, told));
   await together(async () => {
-    // Scanned without its set before. Its cards stay counted there, but where one was taken for that of another set, it is of this one.
-    for (const o of twins) {
-      for (const [i, x] of o.slots.entries()) {
-        const p = s.slots[i].status === 'sure' ? s.slots[i].card : null, c = p != null && cardAt(p), was = x.status === 'sure' && cardAt(x.card);
-        if (!c || !was || c.id === was.id || front(c) !== front(was)) continue;
-        const own = { set: set.code, sn: set.name, ...c }, foil = owned.get(was.id)?.f && !owned.get(was.id).n && c.finishes.includes('foil');
-        guests.set(c.id, own); o.cards = [...(o.cards || []).filter(k => k.id !== c.id), own];
-        await record(x, c.id, true);
-        const now = owned.get(c.id); if (foil && now?.n) await setCount(c, now.n - 1, now.f + 1, now.loose);
-      }
-      await put('scans', o);
-    }
+    for (const o of twins) await align(o, told, set);
     if (before) { await del('scans', before.id); scans = scans.filter(o => o !== before); }
     for (const slot of s.slots) if (slot.status === 'sure') { const p = slot.card; slot.card = null; await record(slot, p); }
     scans.unshift(s); await put('scans', s);
@@ -246,6 +243,21 @@ async function file(r, photo, grid, home) {
   drawScans(); buzz(s); tellSets(s, doubtful).catch(() => {});
   if (s.cards) priceGuests(s.cards).then(drawScans);
   return s.slots;
+}
+// `o` was scanned without its set, and `own` is the same page with its set, `from`. The cards of `o` stay counted there, but where one was
+// taken for that of another set, it is of this one. Returns whether there was any.
+async function align(o, own, from) {
+  let any = false;
+  for (const [i, x] of o.slots.entries()) {
+    const c = own.slots[i].status === 'sure' && own.cards.find(c => c.id === own.slots[i].card), was = x.status === 'sure' && cardAt(x.card);
+    if (!c || !was || c.id === was.id || front(c) !== front(was)) continue;
+    const card = { set: from.code, sn: from.name, ...c }, foil = owned.get(was.id)?.f && !owned.get(was.id).n && c.finishes.includes('foil');
+    guests.set(c.id, card); o.cards = [...(o.cards || []).filter(k => k.id !== c.id), card]; any = true;
+    await record(x, c.id, true, twinOf(own, i, c.id));
+    const now = owned.get(c.id); if (foil && now?.n) await setCount(c, now.n - 1, now.f + 1, now.loose);
+  }
+  await put('scans', o);
+  return any;
 }
 const buzz = s => navigator.vibrate?.(s.slots.some(x => x.status === 'check') ? [60, 60, 60] : 40);
 // The same picture often came out in several sets, and then the likeliest is taken. What tells them apart is small: the set symbol and
@@ -261,6 +273,7 @@ async function tellSets(s, doubtful) {
   const best = await ask({ tell: { photo: s.photo, map: s.map, cols: gridOf(s)[0], pockets: pockets.map(({ slot, pose, pictures }) => ({ slot, pose, pictures })) } });
   await inTurn(async () => {
     if (!scans.includes(s) && !others.includes(s)) return;
+    const own = mixed(s) && !s.known ? await ownPage(s) : null;
     await together(async () => {
       for (const [n, { slot, among, was }] of pockets.entries()) {
         const x = s.slots[slot], c = among[best[n].best];
@@ -268,7 +281,7 @@ async function tellSets(s, doubtful) {
         if (best[n].sure) delete x.others;
         if (c.id === was) continue;
         guests.set(c.id, c); s.cards = [...(s.cards || []).filter(o => o.id !== c.id), c];
-        await record(x, c.id, mixed(s) && !s.known);
+        await record(x, c.id, mixed(s) && !s.known, twinOf(own, slot, c.id));
         x.candidates = x.candidates.map(k => k.card === was ? { ...k, card: c.id } : k);
       }
       await put('scans', s);
@@ -309,17 +322,16 @@ function samePrints(before, s) {
 }
 async function fileMixed(s) {
   // The same page again is not counted again, also if it was scanned with its own set open. A single card is: it may be another copy.
-  const lists = new Map((await db.all('sets')).map(l => [l.code, l.cards]));
   const here = set === anySet ? scans : others, one = pockets(s) === 1;
   s.no = Math.max(0, ...here.filter(mixed).map(o => o.no || 0)) + 1;
-  const before = one ? null : likest(here.filter(mixed), s), own = one ? null : likest([...scans, ...others].filter(o => !mixed(o)).map(o => byId(o, lists)), s);
+  const before = one ? null : likest(here.filter(mixed), s), own = await ownPage(s);
   s.known = before ? before.known : !!own;
   if (before) await bringOver(before, s);
   else if (own) samePrints(own, s);
   s.no = before?.no || s.no;
   await together(async () => {
     if (before) { await del('scans', before.id); here.splice(here.indexOf(before), 1); }
-    for (const slot of s.slots) if (slot.status === 'sure') { const p = slot.card; slot.card = null; await record(slot, p, !s.known); }
+    for (const [i, slot] of s.slots.entries()) if (slot.status === 'sure') { const p = slot.card; slot.card = null; await record(slot, p, !s.known, slot.added === p ? null : twinOf(own, i, p)); }
     here.unshift(s); await put('scans', s);
     const at = no => here.find(o => mixed(o) && pockets(o) > 1 && o.no === no);
     if (!one) for (const [page, next] of [[at(s.no - 1), s], [s, at(s.no + 1)]]) if (page && next) await emptyPockets(page, next);
@@ -510,7 +522,7 @@ async function fixAny(s, i) {
   const choose = card => change(s, async () => {
     if (card) { guests.set(card.id, card); if (!s.cards?.some(o => o.id === card.id)) s.cards = [...s.cards || [], card]; }
     if ((card?.id ?? null) !== x.card) delete x.shot;
-    await record(x, card ? card.id : null, mixed(s) && !s.known);
+    await record(x, card ? card.id : null, mixed(s) && !s.known, card && mixed(s) && !s.known && card.id !== x.added ? twinOf(await ownPage(s), i, card.id) : null);
     Object.assign(x, { status: card ? 'sure' : 'empty', byHand: true, seen: card ? true : null, others: undefined });
     if (card) priceGuests([card]).then(drawScans);
   });
@@ -984,6 +996,7 @@ function openBackup() {
   show('Backup', null, el('p', { textContent: 'Your cards and page photos are only on this phone. A backup is one file with all of them. Keep it somewhere else, like Google Drive, and you can get everything back on this phone or a new one.' }),
     owned.size ? el('p', { className: 'note', textContent: last ? `Last backup: ${day(last.at)}. ${newCards(last) ? many(newCards(last), 'new card') : 'No new cards'} since then.` : 'You have no backup yet.' }) : null,
     el('div', { className: 'row' }, owned.size ? make : null, loadButton(openBackup)),
+    settings.get('moved') === 'later' ? el('button', { className: 'opt', onclick: () => oldCards().then(old => old ? offerMove(old, openBackup) : toast(`There is nothing in ${oldApp}.`), () => toast('That did not work. Try again.')) }, el('span', {}, `Bring over my cards from ${oldApp}`, el('small', { textContent: 'Your old app, on this phone.' }))) : null,
     owned.size ? el('button', { className: 'opt erase', onclick: askErase }, el('span', {}, 'Erase, to test my backup', el('small', { textContent: 'Your real cards are set aside until the test is over.' }))) : null);
 }
 const makeBackup = button => busily(button, async say => {
@@ -1010,6 +1023,16 @@ function askBackup(back, wrong) {
     /Android/.test(navigator.userAgent) ? el('p', { className: 'note', textContent: 'If it is in Google Drive, look for Drive in the list that opens. It can be behind the three lines at the top left.' }) : null,
     el('div', { className: 'row' }, el('button', { className: 'primary', textContent: wrong ? 'Choose another file' : 'Choose the file', onclick: () => input.click() }), input));
 }
+// Adds what is in `saved` to what is here, or puts it in its place.
+async function takeIn(saved, replace) {
+  const { sets, scans: pages, owned: cards } = restore(await allData(), saved, replace);
+  await db.change({ sets, scans: pages, owned: cards }, replace ? ['scans', 'owned'] : []);
+  for (const [code, g] of Object.entries(saved.shapes)) if (replace || !read('grid:' + code)) save('grid:' + code, g);
+  await reload();
+  const code = !set || replace ? saved.open : set.code, open = code === ANY ? anySet : await db.get('sets', code);
+  if (open && !open.part) await useSet(open);
+  if (everything) await showEverything(true); else library = null;
+}
 async function loadBackup(file, back) {
   const bar = el('progress', { max: 1, value: 0 }), title = 'Load a backup';
   show(title, null, el('p', { textContent: 'Checking the file\u2026' }), bar);
@@ -1022,15 +1045,9 @@ async function loadBackup(file, back) {
   if (!bar.isConnected || !dlg.open) return; // closed meanwhile
   const what = `Backup from ${day(saved.made)}: ${summary(saved)}.`, load = replace => inTurn(async () => {
     show(title, null, el('p', { textContent: 'Loading\u2026' }), el('progress'));
-    const { sets, scans: pages, owned: cards } = restore(await allData(), saved, replace);
-    await db.change({ sets, scans: pages, owned: cards }, replace ? ['scans', 'owned'] : []);
-    for (const [code, g] of Object.entries(saved.shapes)) if (replace || !read('grid:' + code)) save('grid:' + code, g);
-    await reload();
-    if (!testing && (!lastBackup() || replace)) save('backup', { at: saved.made, cards: saved.owned.length, pages: saved.scans.length });
-    const code = !set || replace ? saved.open : set.code, open = code === ANY ? anySet : await db.get('sets', code);
-    if (open && !open.part) await useSet(open);
-    if (everything) await showEverything(true); else library = null;
+    await takeIn(saved, replace);
     if (testing) return testResult();
+    if (!lastBackup() || replace) { save('backup', { at: saved.made, cards: saved.owned.length, pages: saved.scans.length }); drawBackup(); }
     if (set) checkEmptyPockets();
     dlg.close(); toast(`Done. You now have ${summary({ owned: [...owned.values()], scans: await db.all('scans') })}.`);
   }).catch(e => show(title, back, el('p', { textContent: `${e.message} Nothing was changed.` })));
@@ -1041,6 +1058,33 @@ async function loadBackup(file, back) {
   const sure = () => show('Are you sure?', choose, el('p', { textContent: `The ${summary(here)} on this phone will be removed. You will have what is in the backup: ${summary(saved)}.` }),
     el('div', { className: 'row' }, el('button', { className: 'primary', textContent: 'Yes, replace them', onclick: () => load(true) })));
   choose();
+}
+
+// ---------- the app before this one ----------
+// Binder Scanner, at the same address, kept its cards in a database of its own on this phone. They can come over, once: `moved` in the
+// settings is 'done' then, or 'later' if you did not want to yet. Its page looks at that too, and leads here once it is done.
+const oldApp = 'Binder Scanner';
+async function oldCards() {
+  if (testing || settings.get('moved') === 'done') return null;
+  const old = await db.binder();
+  return old && (old.owned.length || old.scans.length) ? old : null;
+}
+function offerMove(old, back = null) {
+  const title = 'Bring your cards over?', kept = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+  const go = () => inTurn(async () => {
+    show(title, null, el('p', { textContent: 'Bringing them over\u2026' }), el('progress'));
+    await takeIn({ ...old, open: localStorage.getItem('set'), shapes: Object.fromEntries(old.sets.map(s => [s.code, kept('grid:' + s.code)]).filter(([, g]) => g)) }, false);
+    settings.set('moved', 'done');
+    // Pages that were scanned with both apps
+    await together(async () => { for (const s of [...scans, ...others]) if (mixed(s) && !s.known) { const own = await ownPage(s); if (own) await align(s, own, await setOf(own.set)); } });
+    drawScans(); if (everything) await loadLibrary(); drawCards();
+    show('All your cards are here', null, el('p', { textContent: `You now have ${summary({ owned: [...owned.values()], scans: [...scans, ...others] })}, all in this app.` }),
+      el('p', { textContent: `You can remove ${oldApp} from your phone. If the phone offers to clear its data too, say no: both apps keep their cards in the same place.` }),
+      el('div', { className: 'row' }, el('button', { className: 'primary', textContent: 'Make a backup', onclick: openBackup })));
+  }).catch(e => show(title, back, el('p', { textContent: `${e.message} Nothing was changed, and ${oldApp} still has everything.` })));
+  show(title, back, el('p', { textContent: `Your old app, ${oldApp}, has ${summary(old)} on this phone. Bring them over, and you have everything in one app.` }),
+    el('p', { className: 'note', textContent: 'A page that you scanned with both apps does not count twice.' }),
+    el('div', { className: 'row' }, el('button', { className: 'primary', textContent: 'Bring them over', onclick: go }), el('button', { textContent: 'Not now', onclick: () => { settings.set('moved', 'later'); set ? dlg.close() : chooseSet(); } })));
 }
 
 // ---------- trying out a backup ----------
@@ -1102,7 +1146,7 @@ async function chooseSet() {
       el('button', { className: 'opt', onclick: () => pickSet(s) }, el('span', {}, s.name, el('small', { textContent: `${s.code.toUpperCase()}, ${s.count} cards${have.some(h => h.code === s.code) ? ', on this phone' : ''}` })))));
   };
   search.oninput = draw; draw();
-  show('Choose a set', null, have.length ? null : el('div', { className: 'row fresh' }, el('span', { textContent: 'Cards on another phone, or in Binder Scanner? Load your backup here.' }), loadButton(chooseSet)), search, box);
+  show('Choose a set', null, have.length ? null : el('div', { className: 'row fresh' }, el('span', { textContent: 'Cards on another phone? Load your backup here.' }), loadButton(chooseSet)), search, box);
   try { const on = new Set(have.map(h => h.code)); sets = (await listSets()).sort((a, b) => on.has(b.code) - on.has(a.code) || b.date.localeCompare(a.date)); draw(); } catch (e) { toast(have.length ? 'Offline: showing sets on this phone.' : e.message); }
 }
 async function pickSet(s) {
@@ -1213,5 +1257,7 @@ $('filter').onclick = e => { if (!e.target.dataset.f) return; filter = e.target.
   const last = settings.get('set') === ANY ? anySet : settings.get('set') && await db.get('sets', settings.get('set'));
   last && !last.part ? await useSet(last) : chooseSet();
   if (set && !testing) checkEmptyPockets();
+  const old = settings.get('moved') ? null : await oldCards().catch(() => null);
+  if (old) offerMove(old);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
