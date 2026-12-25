@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, readdirSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { build, cardIn, codeIn, finder, indexNames, learnSets, listsIn, pack, productsIn, readShop, restOf, setIn } from '../tools/find_cards.mjs';
+import { asker, build, cardIn, codeIn, finder, indexNames, learnSets, listsIn, pack, productsIn, readShop, restOf, setIn } from '../tools/find_cards.mjs';
 import { bucket, keyOf } from '../js/cardshops.js';
 
 const NAMES = ['Dragonback Lancer', 'Fire // Ice', 'Fire Ambush', 'Creeping Corrosion', 'Two-Headed Giant', 'Shadowspear', 'Voldaren Pariah // Abolisher of Bloodlines', 'Monster Mash-Up', 'Monster Mashup', 'Forest', 'Night',
@@ -136,4 +136,9 @@ test('a list that is not found for a moment does not cost the shop, nor one of f
   const read = (n, fails) => readShop({ name: 'Shop', site }, web(n, fails), m => said.push(m), 1).then(l => l.length);
   assert.equal(await read(10, { 3: 1, 7: 2 }), 10); assert.equal(said.length, 0); assert.equal(await read(50, { 9: 99 }), 49); assert.match(said[0], /without 1 of 50/);
   await assert.rejects(read(50, { 9: 99, 10: 99 }), /2 of 50/); await assert.rejects(readShop({ name: 'Shop', site }, web(9, {}), () => {}, 1, -1), /too slow/); await assert.rejects(read(30, Object.fromEntries(all(30).map(i => [i, 99]))), /404/);
+});
+
+test('a shop that says "too many requests" is asked more slowly, and what went wrong is counted', async () => {
+  const real = globalThis.fetch, at = []; let n = 0; globalThis.fetch = async () => { at.push(Date.now()); n++; return n === 2 ? new Response('', { status: 429 }) : n === 5 ? new Response('', { status: 404 }) : new Response('x'); };
+  try { const ask = asker({ gap: 20, pause: 5 }); for (let i = 0; i < 4; i++) assert.equal(await ask('https://shop.ca/x'), 'x'); assert.deepEqual(ask.odd, { 404: 1, 429: 1 }); assert.ok(at[1] - at[0] >= 18 && at[3] - at[2] >= 38, at.map(t => t - at[0]).join()); } finally { globalThis.fetch = real; }
 });

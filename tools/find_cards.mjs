@@ -18,20 +18,25 @@ const LEAST = .7;   // of last time's pages. A shop with fewer is not believed
 
 // ---------- reading ----------
 const wait = ms => new Promise(ok => setTimeout(ok, ms));
-// One request after the other, half a second apart, and more patience after each that failed.
+// One request after the other, half a second apart, and more patience after each that failed. A shop that finds that too quick (429) is asked more slowly
+// from then on. `odd` counts the answers that were none, by their number.
 export function asker({ gap = 500, pause = 4e3, tries = 3 } = {}) {
+  const odd = {};
   let free = 0;
-  return async url => {
+  const ask = async url => {
     for (let n = 1; ; n++) {
       await wait(free - Date.now());
       let r = null, body = null;
       try { r = await fetch(url, { headers: { 'User-Agent': 'mega-scanner-9000/1.0' }, signal: AbortSignal.timeout(60e3) }); body = await r.text(); } catch { /* no answer, or half of one */ }
       free = Date.now() + gap;
       if (r?.ok && body !== null) return body;
+      const said = r?.status ?? 'none'; odd[said] = (odd[said] ?? 0) + 1;
+      if (said === 429) gap = Math.min(2 * gap, 4e3);
       if (n === tries) throw new Error(`${url} answered ${r?.status ?? 'nothing'}`);
       free += Math.max(pause * 2 ** (n - 1), 1e3 * Math.min(+r?.headers.get('retry-after') || 0, 30));
     }
   };
+  return Object.assign(ask, { odd });
 }
 
 const SIGNS = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
@@ -173,7 +178,7 @@ export function pack(cards, last) {
 
 // A shop's products as "handle<tab>title" lines, one text per list. Now and then a list is "not found" for a moment, so those that failed are asked for
 // again at the end. If two of a hundred are missing even then, the shop is taken as it is. One that is too slow today has its turn next week.
-export async function readShop({ name, site }, ask, log = console.error, pause = 2e4, most = 10 * 6e4) {
+export async function readShop({ name, site }, ask, log = console.error, pause = 2e4, most = 18 * 6e4) {
   const end = Date.now() + most;
   const lists = listsIn(await ask(`${site}/sitemap.xml`), site), out = [];
   let todo = lists;
@@ -217,12 +222,12 @@ export async function build({ out, last, keep, shops = CARD_SHOPS, ask = asker, 
   const { names, sets, special } = JSON.parse(await kept('scryfall.json', async () => JSON.stringify(await readScryfall(ask({ gap: 200 }), log))));
   await Promise.all(shops.map(async shop => {
     const start = Date.now();
+    let texts, asks; // texts: list by list, or in one piece from DIR
     try {
-      let texts; // list by list, or in one piece from DIR
-      const whole = await kept(`${new URL(shop.site).host}.tsv`, async () => { texts = await readShop(shop, ask(), log, pause); return keep ? texts.join('\n') : ''; });
+      const whole = await kept(`${new URL(shop.site).host}.tsv`, async () => { asks = ask(); texts = await readShop(shop, asks, log, pause); return keep ? texts.join('\n') : ''; });
       found.set(shop.id, texts ?? [whole]);
-      if (texts) log(`${shop.name}: ${texts.length} lists read in ${Math.round((Date.now() - start) / 1e3)} s`);
-    } catch (e) { log(`${shop.name}: ${e.message}`); }
+      if (texts) log(`${shop.name}: ${texts.length} lists read in ${Math.round((Date.now() - start) / 1e3)} s${Object.keys(asks.odd ?? {}).length ? `, without an answer at first: ${JSON.stringify(asks.odd)}` : ''}`);
+    } catch (e) { log(`${shop.name}: ${e.message}${Object.keys(asks?.odd ?? {}).length ? `, ${JSON.stringify(asks.odd)}` : ''}`); }
   }));
   const products = function* (texts) { for (const t of texts) for (const line of t.split('\n')) { const at = line.indexOf('\t'); if (at > 0) yield [line.slice(0, at), line.slice(at + 1)]; } };
   const titles = function* () { for (const texts of found.values()) for (const [, title] of products(texts)) if (title) yield title; };
