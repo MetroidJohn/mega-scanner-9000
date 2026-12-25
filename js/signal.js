@@ -1,15 +1,17 @@
 // Tells how a photo turned out, by a sound and by lighting up the grid over the camera: while you hold the phone over the binder, you
 // cannot see the list of pages below, and you may already be turning to the next one.
 //
-//   start(toast, settings)  puts the button for the sound into the camera view. Once, when the app starts
+//   start(toast, settings, worth)  puts the button for the sound into the camera view. Once, when the app starts. worth(pockets) promises what the
+//                           most valuable card in them costs, in dollars, or null
 //   photo(read)             a photo was just taken with the camera: a soft click now, and the answer once it has been read
 //   batch(reads)            several pictures were chosen: one answer for all, by sound only, once the last has been read
-//   capture()               the auto scanner captured a card: a ping
+//   capture(pocket)         the auto scanner captured a card: a ping
 //
 // `read` is a promise of the page's pockets, as a scan keeps them, or of nothing if there was no page to keep. The answers:
 //   good  all cards were recognized: a ping, and their pockets light up green
 //   look  some pockets need a tap: two lower, softer notes, and those pockets light up orange
 //   none  no page or no card was found: one short low note
+// Instead of the ping, MetroidJohn can say what the card is worth, or the most valuable one of a page.
 const $ = id => document.getElementById(id), wait = ms => new Promise(ok => setTimeout(ok, ms));
 
 // ---------- the sounds ----------
@@ -28,16 +30,20 @@ export function samples(name, rate) {
 }
 
 // ---------- playing them ----------
-// What the button goes through. The clip is a joke that can take the place of the ping, but not of the other sounds. Without its file
-// there is no such choice, so to be rid of it, delete the file. At CLIP_GAIN it is about as loud as the ping.
-const CLIP = 'sounds/own.wav', CLIP_GAIN = .85, SPEAKER = '<path d="M4 9v6h4l5 4V5L8 9z"/>';
+// What the button goes through. The voice takes the place of the ping, but not of the other sounds. Without its files there is no such choice, so
+// to be rid of it, delete them. At CLIP_GAIN it is about as loud as the ping.
+// What it says of a card below so many dollars, and of one without a price: "Eh?!", "Well hello.", "Hold up now.", "Holy smokes!", "Katching!" and
+// "Ding dong pookie, ding dong!"
+const VOICES = [[1, 'price-1.mp3'], [5, 'price-2.mp3'], [10, 'price-3.mp3'], [25, 'price-4.mp3'], [50, 'price-5.mp3'], [Infinity, 'price-6.mp3']], NO_PRICE = 'own.wav';
+export const voiceFor = dollars => dollars == null ? NO_PRICE : VOICES.find(([below]) => dollars < below)[1];
+const CLIP_GAIN = .85, SPEAKER = '<path d="M4 9v6h4l5 4V5L8 9z"/>';
 const CHOICES = {
-  own: { name: 'joke ping', next: 'ping', icon: '<circle cx="12" cy="12" r="9"/><path d="M9 8.5v1M15 8.5v1M7 13h10a5 5 0 0 1-10 0z"/>' },
+  own: { name: 'MetroidJohn says what it is worth', next: 'ping', icon: '<circle cx="12" cy="12" r="9"/><path d="M9 8.5v1M15 8.5v1M7 13h10a5 5 0 0 1-10 0z"/>' },
   ping: { name: 'normal ping', next: 'off', icon: SPEAKER + '<path d="M16.5 9a4.5 4.5 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/>' },
   off: { name: 'off', next: 'own', icon: SPEAKER + '<path d="M17 9.5l5 5M22 9.5l-5 5"/>' },
 };
-let choice = 'ping', audio = null, idle = 0, last = null, clip = null, loading = null;
-const made = {};
+let choice = 'ping', audio = null, idle = 0, last = null, loading = null, worth = async () => null;
+const made = {}, clips = {};
 
 // Phones allow no sound before the first tap, so this also runs in every tap that leads to one. It ends once there can be sound, which
 // may be never, or it fails.
@@ -53,32 +59,45 @@ const tryWake = () => { wake().catch(() => {}); };
 const hush = () => { last?.gain.setTargetAtTime(0, audio.currentTime, .01); last = null; };
 function rest() { last?.disconnect(); last = null; audio?.suspend().catch(() => {}); }
 
-async function play(name) {
+async function play(name, clip) {
   if (choice === 'off' || document.hidden) return;
   const asked = Date.now();
   try {
     await wake();
     if (Date.now() - asked > 1000) return; // only allowed now, and too late to mean anything
-    const own = name === 'good' && choice === 'own' && clip, node = audio.createBufferSource(), loud = audio.createGain();
+    const own = choice === 'own' && clips[clip], node = audio.createBufferSource(), loud = audio.createGain();
     if (!own && !made[name]) { const s = samples(name, audio.sampleRate); made[name] = audio.createBuffer(1, s.length, audio.sampleRate); made[name].getChannelData(0).set(s); }
     if (name !== 'shot') { hush(); last = loud; } // a clip that is still playing makes way
     node.buffer = own || made[name]; loud.gain.value = own ? CLIP_GAIN : 1;
-    node.connect(loud).connect(audio.destination); node.start(0, 0, 2);
+    node.connect(loud).connect(audio.destination); node.start(0, 0, 5);
   } catch { /* no sound on this phone, or not now */ }
 }
-// The clip is fetched once, when it may be needed. Until it is here, or if it cannot be played, there is the normal ping.
+// The clips are fetched once, when they may be needed. Until they are here, or if one cannot be played, there is the normal ping.
 const load = () => loading ||= (async () => {
-  try {
-    const r = await fetch(CLIP, { signal: AbortSignal.timeout(5000) });
-    if (r.ok) clip = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(await r.arrayBuffer());
-  } catch { /* offline, or not a sound */ }
-  if (!clip && choice === 'own') { choice = 'ping'; draw(); }
+  await Promise.all([...VOICES.map(([, f]) => f), NO_PRICE].map(async f => {
+    try {
+      const r = await fetch(`sounds/${f}`, { signal: AbortSignal.timeout(8000) });
+      if (r.ok) clips[f] = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(await r.arrayBuffer());
+    } catch { /* offline, or not a sound */ }
+  }));
+  if (!Object.keys(clips).length) { loading = null; if (choice === 'own') { choice = 'ping'; draw(); } }
 })();
+// The voice lets itself finish. Of cards that come at the same moment, or while it speaks, the most valuable one is next.
+let best = null, over = 0, due = 0;
+async function say(pockets) {
+  const dollars = await worth(pockets).catch(() => null), v = dollars ?? -1;
+  best = Math.max(best ?? -1, v); clearTimeout(due);
+  due = setTimeout(() => {
+    const clip = voiceFor(best < 0 ? null : best); best = null; over = performance.now() + 1000 * (clips[clip]?.duration ?? .2) + 80;
+    play('good', clip);
+  }, Math.max(120, over - performance.now()));
+}
 
 // ---------- the button ----------
 function draw() { const c = CHOICES[choice], b = $('sound'); b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${c.icon}</svg>`; b.ariaLabel = `Sound: ${c.name}`; }
-export function start(toast, settings) {
+export function start(toast, settings, value) {
   if (!window.AudioContext) return; // light only
+  worth = value;
   const kept = settings.get('sound'), b = Object.assign(document.createElement('button'), { id: 'sound', className: 'sound' });
   if (CHOICES[kept]) choice = kept;
   $('cam').append(b); draw();
@@ -86,9 +105,9 @@ export function start(toast, settings) {
     const was = choice;
     let { next } = CHOICES[was];
     if (next === 'off') load(); else tryWake(); // before anything else, while the tap counts
-    if (next === 'own') { await load(); if (choice !== was) return; if (!clip) next = 'ping'; } // more taps while it loads are one
+    if (next === 'own') { await load(); if (choice !== was) return; if (!Object.keys(clips).length) next = 'ping'; } // more taps while it loads are one
     choice = next; draw(); toast(b.ariaLabel);
-    if (next === 'off') hush(); else play('good');
+    if (next === 'off') hush(); else play('good', next === 'own' ? 'price-2.mp3' : null);
     try { settings.set('sound', next); } catch { /* storage full: until the app is closed */ }
   };
   for (const id of ['camStart', 'shoot', 'pick', 'layout']) $(id).addEventListener('click', () => { if (choice !== 'off') tryWake(); if (choice === 'own') load(); });
@@ -114,17 +133,20 @@ export function kind(pockets) {
 const answer = (reads, inView) => turn = turn.then(async () => {
   const pages = await Promise.all(reads), kinds = pages.map(kind), worst = ['none', 'look', 'good'].find(k => kinds.includes(k));
   if (!worst) return;
-  play(worst); if (inView) light(pages[0]);
+  // A card without a clear answer needs you, so that is heard first
+  if (worst !== 'good' || choice !== 'own') play(worst);
+  if (choice === 'own' && kinds.some(k => k !== 'none') && pages.flat().some(x => x?.status === 'sure')) { if (worst !== 'good') over = Math.max(over, performance.now() + 450); say(pages.flat().filter(Boolean)); }
+  if (inView) light(pages[0]);
   await wait(500);
 }).catch(() => {});
 export function photo(read) { light(); play('shot'); answer([read], true); }
 export const batch = reads => { answer(reads, false); };
-// Cards that are captured at the same moment are heard one after the other, like coins, but no more than a second of them. The clip is too long for
-// that, so it only starts again when it is over.
+// Cards that are captured at the same moment are heard one after the other, like coins, but no more than a second of them.
 let free = 0;
-export function capture() {
-  const own = choice === 'own' && clip, now = performance.now(), at = Math.max(now, free);
+export function capture(pocket) {
+  const now = performance.now(), at = Math.max(now, free);
   navigator.vibrate?.(25);
-  if (at - now > (own ? 0 : 1000)) return;
-  free = at + (own ? 1000 * Math.min(2, clip.duration) : 120); setTimeout(() => play('good'), at - now);
+  if (choice === 'own') return void say([pocket]);
+  if (at - now > 1000) return;
+  free = at + 120; setTimeout(() => play('good'), at - now);
 }

@@ -32,7 +32,7 @@ Hold the phone flat above the page. Tilt it slightly if there is glare, and turn
 - On pages without a set, every pocket counts as a copy of its own, and so does every card of the auto scanner. The same page scanned again is not counted again. A card of the next page that shows through an empty pocket counts once.
 - Foils cannot be told apart reliably from a photo, so cards are saved as regular unless they only exist in foil.
 - The same picture often came out in several sets. The app compares the set symbol and the line at the bottom with the official pictures. Where that is not clear, it says so, and you can tap the card to choose.
-- The sound button in the corner of the camera view goes from a normal ping to off to a joke. For no joke, delete `sounds/own.wav`.
+- The sound button in the corner of the camera view goes from a normal ping to off to MetroidJohn's voice, which says what a card is worth: "Eh?!" below $1, "Well hello" up to $5, "Hold up now" up to $10, "Holy smokes!" up to $25, "Katching!" up to $50, and above that "Ding dong pookie, ding dong!" A page gets one, for its most valuable card. Without the files in `sounds/` there is no such choice (`js/signal.js`).
 
 ## How it reads a page
 

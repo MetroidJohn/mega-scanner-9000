@@ -153,17 +153,33 @@ const worth = c => { const o = owned.get(c.id); return o ? o.n * (each(c, false)
 const stale = x => !x || Date.now() - x.at > DAY;
 let incoming = null;
 const freshRate = () => incoming ||= fetchRate().then(v => { save('rate', rate = { ...v, at: Date.now() }); }).finally(() => { incoming = null; });
-// Prices of single cards, kept with those of their set. If they cannot load, the cards show without.
+// Prices of single cards, kept with those of their set. If they cannot load, the cards show without. What is asked for at about the same time goes
+// into one request, and nothing is asked for twice.
+const asking = new Map(); // card id -> the request it is in
+let gathering = null; // the request that still takes more cards
 async function priceGuests(cards) {
   const need = cards.filter(c => !usdOf(c).length);
   for (const c of need) { const p = readPrices('prices:' + c.set)?.usd[c.id]; if (p) guestUsd[c.id] = p; }
-  const ids = need.filter(c => !guestUsd[c.id]).map(c => c.id);
   if (stale(rate)) freshRate().catch(() => {});
-  if (!ids.length) return;
-  const usd = await fetchCardPrices(ids).catch(() => ({}));
-  Object.assign(guestUsd, usd);
-  for (const code of new Set(need.filter(c => usd[c.id]).map(c => c.set))) { const old = readPrices('prices:' + code); save('prices:' + code, { at: old?.at || 1, // not the prices of the whole set, so still to be fetched
-    usd: { ...old?.usd, ...Object.fromEntries(need.filter(c => c.set === code && usd[c.id]).map(c => [c.id, usd[c.id]])) } }); }
+  const open = need.filter(c => !guestUsd[c.id]);
+  for (const c of open.filter(c => !asking.has(c.id))) {
+    if (!gathering) { const list = []; gathering = { list, done: new Promise(ok => setTimeout(ok, 100)).then(() => { gathering = null; return askPrices(list); }) }; }
+    gathering.list.push(c); asking.set(c.id, gathering.done);
+  }
+  await Promise.all(open.map(c => asking.get(c.id)));
+}
+async function askPrices(cards) {
+  const usd = await fetchCardPrices(cards.map(c => c.id)).catch(() => ({})), got = cards.filter(c => usd[c.id]);
+  Object.assign(guestUsd, usd); for (const c of cards) asking.delete(c.id);
+  for (const code of new Set(got.map(c => c.set))) { const old = readPrices('prices:' + code); save('prices:' + code, { at: old?.at || 1, // not the prices of the whole set, so still to be fetched
+    usd: { ...old?.usd, ...Object.fromEntries(got.filter(c => c.set === code).map(c => [c.id, usd[c.id]])) } }); }
+}
+// What the most valuable card in these pockets costs, for the voice that says it (signal.js). A price that is not here yet is waited for, but not long.
+async function valueIn(pockets) {
+  const cards = pockets.filter(x => x.status === 'sure').map(x => cardAt(x.card)).filter(Boolean);
+  if (!rate || cards.some(c => !usdOf(c).length)) await Promise.race([Promise.all([priceGuests(cards), rate ? null : freshRate()]), new Promise(ok => setTimeout(ok, 2500))]).catch(() => {});
+  const all = cards.map(price).filter(v => v != null);
+  return all.length ? Math.max(...all) : null;
 }
 async function refreshPrices(force) {
   if (set === anySet) { if (force || stale(rate)) await freshRate().catch(() => {}); return drawCards(); }
@@ -518,7 +534,7 @@ const capture = (t, { key, result, photo, map }, sure, into = collect) => inTurn
     if (among) t.later.push({ page, slot, among, view: { photo, map, cols: 1 } });
   });
   last = [page]; fresh.add(page.id); drawScans();
-  if (table === t) { t.view.add(key, shot, sure, () => { const s = t.slots.get(key); if (s && alive(s.page)) fix(s.page, s.page.slots.indexOf(s.slot)); }); if (sure) { shots++; signal.capture(); } }
+  if (table === t) { t.view.add(key, shot, sure, () => { const s = t.slots.get(key); if (s && alive(s.page)) fix(s.page, s.page.slots.indexOf(s.slot)); }); if (sure) { shots++; signal.capture(x); } }
   if (c) { clearTimeout(t.price); t.price = setTimeout(() => priceGuests(page.cards).then(() => { drawScans(); }), 600); }
 }).catch(e => toast(e.message));
 // The same from a photo of a table. Returns the pockets, as a scan does.
@@ -1674,7 +1690,7 @@ const drawCollect = () => $('collect').ariaChecked = String(collect);
 $('collect').onclick = () => { collect = !collect; save('collect', collect ? 1 : 0); drawCollect(); toast(collect ? 'On: what you scan goes straight into My Collection.' : 'Off: what you scan is only shown, until you add it.'); };
 drawCollect();
 $('trayAdd').onclick = () => addPages(onlyShown()); $('trayClear').onclick = askClear;
-signal.start(toast, settings);
+signal.start(toast, settings, valueIn);
 $('shoot').onclick = () => { const photo = grab(SHARP); if (photo) signal.photo(take(photo, photo.width, photo.height).read); };
 $('pick').onclick = () => $('file').click();
 $('file').onchange = async () => {
