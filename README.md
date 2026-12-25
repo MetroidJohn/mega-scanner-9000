@@ -48,3 +48,10 @@ Box Search finds the cheapest sealed box or Commander deck of a set, delivered t
 ## Running it
 
 No build step: serve the folder with any static web server. The camera only works over `https://` or on `localhost`. Tests: `node --test test/*.test.mjs`.
+
+How well pages of an open set are read can be measured with real card pictures, which are not stored here:
+
+    npm install sharp
+    python3 test/fetch-cards.py data tdm
+    node test/simulate.mjs data tdm 10 ordered photo
+    node test/photos.mjs data tdm my-photo.jpg
