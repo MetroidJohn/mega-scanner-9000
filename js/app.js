@@ -1043,9 +1043,9 @@ function whoHas(goods) {
 }
 // ---------- any card, by its name ----------
 // Its printings, the cheapest first by market price. Each opens like a card of yours, with the shops that have it.
-let wanted = { q: '', names: [], name: '', cards: null, more: 24, note: '' };
+let wanted = { q: '', names: [], name: '', cards: null, more: 24, only: '', note: '' };
 async function findSingle(name) {
-  const q = $('boxFind').value.trim(), mine = wanted = { q, names: [], name: name || '', cards: null, more: 24, note: q.length < 2 && !name ? '' : 'Searching\u2026' };
+  const q = $('boxFind').value.trim(), mine = wanted = { q, names: [], name: name || '', cards: null, more: 24, only: '', note: q.length < 2 && !name ? '' : 'Searching\u2026' };
   drawSingles(); if (!mine.note) return;
   try {
     if (!name) { mine.names = await findNames(q); if (wanted !== mine) return; const same = mine.names.find(n => slug(n) === slug(q) || slug(front({ name: n })) === slug(q)); if (same || mine.names.length === 1) mine.name = same || mine.names[0]; }
@@ -1058,12 +1058,18 @@ async function findSingle(name) {
   if (wanted === mine) drawSingles();
 }
 function drawSingles() {
-  const { names, name, cards, more, note } = wanted, choose = n => { $('boxFind').value = n; findSingle(n); scrollTo(0, 0); };
-  $('boxList').replaceChildren(...(cards?.length ? [el('h2', { textContent: name }), el('p', { className: 'note', textContent: `${many(cards.length, 'printing')}, the cheapest first by market price. Tap one to see which Canadian shops have it.` }),
-    el('div', { className: 'pockets', style: '--cols:3' }, ...cards.slice(0, more).map(({ c, each }) => el('button', { className: 'tile', ariaLabel: `${c.sn} #${c.num}, ${money(each)}`, onclick: () => openCard(c) }, pic(c), el('b', { textContent: money(each) }), el('span', { textContent: c.sn }), el('em', { textContent: `#${c.num}${foilOnly(c) ? ', foil only' : ''}` })))),
-    cards.length > more ? el('button', { className: 'wide', textContent: `Show ${Math.min(24, cards.length - more)} more`, onclick: () => { wanted.more += 24; drawSingles(); } }) : ''] : []),
+  const { names, name, cards, note } = wanted, choose = n => { $('boxFind').value = n; findSingle(n); scrollTo(0, 0); }, mine = wanted;
+  // Basic lands have hundreds of printings, so a set can be named
+  const grid = el('div'), filter = el('input', { type: 'search', placeholder: 'Which set or number?', ariaLabel: 'Only printings from this set, or with this number', value: mine.only, oninput: () => { mine.only = filter.value; mine.more = 24; fill(); } });
+  const fill = () => {
+    const q = mine.only.trim().toLowerCase().replace(/^#/, ''), l = cards.filter(({ c }) => !q || c.num.toLowerCase() === q || c.sn.toLowerCase().includes(q) || c.set === q);
+    grid.replaceChildren(el('div', { className: 'pockets', style: '--cols:3' }, ...l.slice(0, mine.more).map(({ c, each }) => el('button', { className: 'tile', ariaLabel: `${c.sn} #${c.num}, ${money(each)}`, onclick: () => openCard(c) }, pic(c), el('b', { textContent: money(each) }), el('span', { textContent: c.sn }), el('em', { textContent: `#${c.num}${foilOnly(c) ? ', foil only' : ''}` })))),
+      ...(l.length > mine.more ? [el('button', { className: 'wide', textContent: `Show ${Math.min(24, l.length - mine.more)} more`, onclick: () => { mine.more += 24; fill(); } })] : l.length ? [] : [el('p', { className: 'note', textContent: 'No printing from a set like that.' })]));
+  };
+  $('boxList').replaceChildren(...(cards?.length ? [el('h2', { textContent: name }), el('p', { className: 'note', textContent: `${many(cards.length, 'printing')}, the cheapest first by market price. Tap one to see which Canadian shops have it.` }), ...(cards.length > 24 ? [filter] : []), grid] : []),
     ...(note ? [el('p', { className: 'note', role: 'status', textContent: note })] : !name && !names.length ? [el('p', { className: 'note', textContent: `Type the name of any Magic card. You get all its printings, and for each the live prices of ${CARD_SHOPS.length} Canadian shops.` })] : []),
     ...(names.length > 1 || (names.length && !name) ? [el('h3', { textContent: name ? 'Other cards' : 'Which one?' }), el('div', { className: 'opts' }, ...names.filter(n => n !== name).map(n => el('button', { className: 'opt', textContent: n, onclick: () => choose(n) })))] : []));
+  if (cards?.length) fill();
 }
 function drawBoxes() {
   if (boxKind === 'cards') return;
