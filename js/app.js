@@ -13,6 +13,8 @@ import { SHOPS, FACE_TO_FACE, delivered, readShop, bySet, indexSets, matchShop, 
 import { apply, slotCentre, CARD_W, CARD_H } from './recognize.js';
 import { startCamera, cameraOn, setShape, grab } from './camera.js';
 import * as signal from './signal.js';
+import { keepFresh } from './update.js';
+import { VERSION } from './version.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
@@ -997,7 +999,8 @@ function openBackup() {
     owned.size ? el('p', { className: 'note', textContent: last ? `Last backup: ${day(last.at)}. ${newCards(last) ? many(newCards(last), 'new card') : 'No new cards'} since then.` : 'You have no backup yet.' }) : null,
     el('div', { className: 'row' }, owned.size ? make : null, loadButton(openBackup)),
     settings.get('moved') === 'later' ? el('button', { className: 'opt', onclick: () => oldCards().then(old => old ? offerMove(old, openBackup) : toast(`There is nothing in ${oldApp}.`), () => toast('That did not work. Try again.')) }, el('span', {}, `Bring over my cards from ${oldApp}`, el('small', { textContent: 'Your old app, on this phone.' }))) : null,
-    owned.size ? el('button', { className: 'opt erase', onclick: askErase }, el('span', {}, 'Erase, to test my backup', el('small', { textContent: 'Your real cards are set aside until the test is over.' }))) : null);
+    owned.size ? el('button', { className: 'opt erase', onclick: askErase }, el('span', {}, 'Erase, to test my backup', el('small', { textContent: 'Your real cards are set aside until the test is over.' }))) : null,
+    el('p', { className: 'note', textContent: `This is version ${VERSION} of the app. It updates by itself.` }));
 }
 const makeBackup = button => busily(button, async say => {
   const data = await allData(), made = Date.now(), file = new File([await saveBackup({ ...data, open: set?.code, shapes: Object.fromEntries(data.sets.map(s => [s.code, read('grid:' + s.code)]).filter(([, g]) => g)) },
@@ -1259,5 +1262,5 @@ $('filter').onclick = e => { if (!e.target.dataset.f) return; filter = e.target.
   if (set && !testing) checkEmptyPockets();
   const old = settings.get('moved') ? null : await oldCards().catch(() => null);
   if (old) offerMove(old);
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  keepFresh(() => !dlg.open && !$('scan').hidden && !cameraOn() && !pagesLeft() && !testing && !$('find').value && document.activeElement?.tagName !== 'INPUT').catch(() => {});
 })();

@@ -47,7 +47,11 @@ Box Search finds the cheapest sealed box or Commander deck of a set, delivered t
 
 ## Running it
 
-No build step: serve the folder with any static web server. The camera only works over `https://` or on `localhost`. Tests: `node --test test/*.test.mjs`.
+No build step: serve the folder with any static web server. The camera only works over `https://` or on `localhost`.
+
+After every change to the app, run `node tools/version.mjs`: it writes the list of all files with their checksums into `sw.js`. Phones notice that, fetch what has changed, and switch once every file of the new version is there and right (`js/update.js`).
+
+Tests: `node --test test/*.test.mjs`.
 
 How well pages of an open set are read can be measured with real card pictures, which are not stored here:
 
