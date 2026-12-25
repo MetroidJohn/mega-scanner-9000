@@ -20,8 +20,28 @@ export const SHOPS = [
   { name: 'Le Coin du Jeu', city: 'Quebec', site: 'https://www.lecoindujeu.ca', lists: ['booster-boxes-and-bundles', 'commander-decks', 'magic-the-gathering-sealed-canada'], free: 150, fee: 20 },
   { name: 'House of Cards', city: '', site: 'https://houseofcards.ca', lists: ['booster-boxes', 'bundles', 'commander-preconstructed-decks'] },
   { name: 'La Boîte Mystère', city: 'Laval', site: 'https://laboitemystere.com', lists: ['mtg-booster-box', 'mtg-pre-order', 'magic-single', 'mtg-commander-decks', 'mtg-star-trek', 'the-hobbit-mtg', 'mtg-marvel-super-heroes', 'magic-the-gathering-teenage-mutant-ninja-turtles', 'spiderman-mtg', 'avatar-mtg', 'final-fantasy-mtg', 'reality-fracture', 'lorwyn-eclipsed', 'secrets-of-strixhaven'], free: 450 }, // its site does not name provinces; a customer confirmed Ontario
+  { name: 'GameZilla', city: 'Saint John', site: 'https://gamezilla.ca', lists: ['sealed-mtg-all-products', 'collector-booster-box', 'mtg-commander-decks'] },
+  { name: 'Collect-Edition', city: 'Candiac', site: 'https://collect-edition.com', lists: ['gaming-magic-the-gathering-booster-boxes', 'gaming-magic-the-gathering-bundle', 'gaming-magic-the-gathering-preconstructed-decks-commander-edh', 'pre-order-magic-the-gathering'], free: 800, fee: 19.99 },
+  { name: 'Cardboard Memories', city: 'Brampton', site: 'https://www.cardboardmemories.ca', lists: ['magic-the-gathering-boxes', 'magic-the-gathering-decks', 'magic-the-gathering'], free: 199.99 },
+  { name: 'EA Collectibles', city: 'London', site: 'https://www.eacollectibles.com', lists: ['mtg-sealed-products', 'mtg-booster-box', 'mtg-collector-booster', 'mtg-bundle', 'mtg-commanders', 'mtg-pre-orders'], free: 200 },
+  { name: 'La Crypte', city: 'Saguenay', site: 'https://cryptmtg.com', lists: ['mtg-scelle', 'mtg-preconstruits', 'mtg-precommandes'], free: 200 },
+  { name: 'Heroes World', city: 'Richmond Hill', site: 'https://heroesworld.ca', lists: ['magic-the-gathering', 'mtg-preorders'] },
+  { name: 'TPM', city: 'Québec City', site: 'https://boutique-tpm.com', lists: ['cartes-cartes-de-magic'], fee: 14.9 },
 ];
 export const FACE_TO_FACE = { name: 'Face to Face', city: 'Toronto, Montreal', site: 'https://facetofacegames.com', free: 200 };
+
+// Shops that also sell sealed Magic and deliver, but are only linked: their terms do not allow automated reading, or their pages do not permit
+// it (checked December 2026). By region: [name, city, the address of a search, to which the words are added].
+const find = site => `https://${site}/search?q=`, find2 = site => `https://${site}/products/search?q=`;
+export const LINKS = [
+  ['Ontario', [['401 Games', 'Toronto', find('store.401games.ca')], ['Atlas Collectables', 'Waterloo', find2('www.atlascollectables.com')], ['Black Knight Games', 'Hamilton', find('blackknightgames.ca')], ['Board Game Bliss', 'Toronto', find('www.boardgamebliss.com')], ['Brimstone Games', 'Windsor', find('brimstonegames.ca')], ['Chimera Gaming', 'Kitchener', find('chimeragamingonline.com')],
+    ['Danireon', 'Ottawa', find('www.danireon.com')], ['Deck Out Gaming', 'Oshawa', find('deckoutgaming.ca')], ['Destination Retro', 'Chatham', find('destinationretro.ca')], ['Dolly’s', 'Toronto', find2('www.dollys.ca')], ['Empire Trading', 'Ottawa', find('www.empiretradings.com')], ['Enter the Battlefield', 'Newmarket', find('enterthebattlefield.ca')], ['Game Knight', 'London', find('www.gameknightleagues.com')], ['GT Games', 'Carleton Place', find('gtgames.ca')],
+    ['Hairy Tarantula', 'Toronto', find('hairyt.com')], ['Hobbiesville', 'Ottawa and Toronto', find('www.hobbiesville.com')], ['J&J Cards', 'Waterloo', 'https://shop.jjcards.com/search.asp?keyword='], ['Legends Warehouse', 'Vaughan', find('legendswarehouse.ca')], ['OMG Games', 'Barrie', find('omggames.ca')], ['Ryujin Hobbies', 'Kemptville', find('ryujinhobbies.ca')], ['Sequence Gaming', 'Brampton', find2('www.sequencecomics.ca')], ['Skyfox Games', 'Oshawa', find('skyfoxgames.com')],
+    ['The CG Realm', 'Windsor', find('www.thecgrealm.com')], ['Tistaminis', 'Hamilton', find('tistaminis.com')], ['Titan Toyz', 'Toronto', find('titantoyz.com')], ['Untouchables', 'Mississauga', find('untouchables.ca')], ['Wizard’s Tower', 'Ottawa', find('wizardtower.com')]]],
+  ['Québec', [['Abyss', 'Montréal', find('abyssgamestore.ca')], ['Always Games', 'Laval', find('alwaysgames.ca')], ['Card Brawlers', 'Montréal', find('cardbrawlers.com')], ['Carta Magica', 'Montréal', 'https://www.cartamagica.com/products/search?q='], ['Multivers', 'Sainte-Anne-des-Plaines', find('www.multivers.ca')], ['Multizone', 'Gatineau', find('multizone.ca')], ['The Mythic Store', 'Québec City', find('themythicstore.com')], ['Topdeck Hero', 'Montréal', find2('www.topdeckhero.com')]]],
+  ['The rest of Canada', [['Boardgames.ca', 'St. Albert', find2('boardgames.ca')], ['Border City Games', 'Lloydminster', find('bordercitygames.ca')], ['Desert City Games', 'Kamloops', find('www.desertcitygamestcg.ca')], ['Everything Games', 'Victoria', find('www.everythinggames.ca')], ['Exor Games', 'Charlottetown', find('exorgames.com')], ['Fusion Gaming', 'Winnipeg', find('fusiongamingonline.com')], ['GameKnight', 'Winnipeg', find('gameknight.ca')], ['GamesLand', 'Edmonton', find('gamesland.ca')], ['P-Rex Hobby', 'Richmond, BC', find('www.prexhobby.com')]]],
+  ['Big stores', [['Amazon', '', 'https://www.amazon.ca/s?k='], ['Best Buy', '', 'https://www.bestbuy.ca/en-ca/search?search='], ['eBay', '', 'https://www.ebay.ca/sch/i.html?_nkw='], ['Google Shopping', '', 'https://www.google.ca/search?tbm=shop&q=']]],
+];
 
 // What one box costs with delivery to Ontario. `total` ranks shops; `text` says how it was worked out.
 export function delivered(shop, price) {

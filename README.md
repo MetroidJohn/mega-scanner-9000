@@ -8,7 +8,7 @@ Take a photo of a page of your Magic: The Gathering binder, and this app knows e
 2. Choose "Any set". The app gets a small fingerprint of every Magic card, about 12 MB, once. After that it also recognizes cards without internet.
 3. Fit a page of 3 by 3 pockets in the grid and tap the round button. A ping means that all cards were recognized. Turn the page and go on, it reads the last one meanwhile. "Single" is for one card at a time, "From photos" for pictures you already have.
 4. Green pockets are saved. Orange ones need a tap to confirm. Tap any pocket to change its card or its set, to add copies or to mark a foil.
-5. The Cards tab has your collection. "Show friends" makes a web page of it with your own photos, "Spreadsheet" a file for Google Sheets or Excel, and "Backup" one file with everything, to keep in Google Drive or to move to another phone.
+5. The Cards tab has your collection. Its search box takes names and numbers, and searches written the way Scryfall has them, for the cards you have: `o:"draw a card"`, `t:creature pow>=4`, `c:green mv<=2`, `cad>=5`, with `or`, `-` and brackets. The ? beside it has examples. "Show friends" makes a web page of it with your own photos, "Spreadsheet" a file for Google Sheets or Excel, and "Backup" one file with everything, to keep in Google Drive or to move to another phone.
 
 If your binder is sorted by number, you can also open its set. Then the app shows which cards are missing, and where to get them.
 
@@ -31,6 +31,10 @@ Hold the phone flat above the page. Tilt it slightly if there is glare, and turn
 4. `js/anyset.js` picks the set where a picture was printed in several: the one that the rest of the page is from, else one you already have cards of, else the newest. Then `js/which.js` compares the photo with the official pictures of those printings and corrects it.
 5. With a set open, `js/recognize.js` reads the page by the order of its cards first. Anything that is not clear is flagged instead of guessed.
 
+## How it searches
+
+`js/query.js` takes a search apart, and three files say what its words mean: `js/terms-text.js` (names, rules text, keywords, flavor text, artists, regular expressions), `js/terms-mana.js` (types, colors, mana, power and other numbers) and `js/terms-rest.js` (sets, rarity, formats, dates, prices, and the many `is:` words). They were compared with the real Scryfall on 5,500 cards, with several hundred searches. What they need to know of a card is made small by `js/facts.js`, and `js/texts.js` fetches it once and keeps it on the phone, so that searching works without internet.
+
 `js/anyset.js` also decides whether two photos show the same page, and `record` and `takeBack` in `js/app.js` do the counting.
 
 ## Where the data comes from
@@ -43,7 +47,7 @@ The Actions of this repository prepare what the app reads, each in a branch of i
 - `prices`: the lowest TCGplayer listing of each card and the usual price of every sealed box, once a day, by `tools/lowest_prices.py`.
 - `lists`: which product lists of each shop hold its Magic boxes and decks, once a day, by `tools/find_lists.mjs`.
 
-Box Search finds the cheapest sealed box or Commander deck of a set, delivered to Ontario. It reads only shops that publish their lists for other pages and whose terms allow it, and links to the others. Prices are a guide.
+Box Search finds the cheapest sealed box or Commander deck of a set, delivered to Ontario. It reads the 18 shops that publish their lists for other pages and whose terms allow it, and has links to 48 more (`js/boxshops.js`). Prices are a guide.
 
 MetroidJohn Mega Scanner is unofficial Fan Content permitted under the [Fan Content Policy](https://company.wizards.com/en/legal/fancontentpolicy). Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC. It is not affiliated with Scryfall or any store either.
 

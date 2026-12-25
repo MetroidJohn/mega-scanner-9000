@@ -9,6 +9,7 @@ import { SHOPS, bySet, indexSets, fromShopify, matchBox, matchDeck } from '../js
 const MAGIC = /mtg|magic|commander|booster|sealed|scell|bundle|display|pre-?order|pr[eé]-?commande|collector|draft|precon/i;
 const OTHER = /pok[eé]mon|yu-?gi|lorcana|one[- ]?piece|digimon|weiss|dragon ?ball|flesh|star ?wars|riftbound|union arena|gundam|keyforge|vanguard|sorcery|altered|warhammer 40|board ?game|jeux? de soci|puzzle|paint|dice|figur|funko|manga|hockey|baseball|basketball|topps|panini|sport/i;
 const NOT_SEALED = /singl|unit[eé]|sleeve|playmat|tapis|binder|cartable|accessor|deck ?box|token|foil|rare|uncommon|common|creature|planeswalker|land|artifact|enchant|instant|sorcer|graded|psa|event|tournoi|gift card|carte-?cadeau/i;
+const SEALED = /seal|scell|booster|box|bundle|display|pre-?order/i;
 const MOST = 14; // lists per shop, so that the app stays quick
 
 const wait = ms => new Promise(ok => setTimeout(ok, ms));
@@ -55,7 +56,10 @@ async function survey(shop, index, released, sets) {
   }
   const bySet = setNames(sets, new Date(Date.now() - 730 * 864e5).toISOString().slice(0, 10));
   const named = c => `${c.title} ${c.handle}`, may = c => (MAGIC.test(named(c)) || bySet.some(n => ` ${plain(c.title)} `.includes(` ${n} `))) && !OTHER.test(named(c)) && !NOT_SEALED.test(named(c)) && (c.products_count ?? 1) > 0 && (c.products_count ?? 1) <= 700;
-  for (const { handle } of found.filter(c => shop.lists.includes(c.handle) || may(c))) {
+  let worth = found.filter(c => shop.lists.includes(c.handle) || may(c));
+  // A shop with a list for every set there ever was is only asked for those that say they hold sealed products.
+  if (worth.length > 120) worth = worth.filter(c => shop.lists.includes(c.handle) || SEALED.test(named(c)));
+  for (const { handle } of worth) {
     const hits = [];
     let cost = 0;
     for (let page = 1; page < 4; page++) {
@@ -74,11 +78,13 @@ async function survey(shop, index, released, sets) {
   return pick;
 }
 
+// With names of shops after the two files, only those are looked at.
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const json = f => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return null; } };
   const sets = bySet(json(process.argv[2])), index = indexSets(sets), released = new Map(sets.flatMap(s => [...s.boxes, ...s.decks].map(b => [b[0], s.date]))), out = json(process.argv[3]) || {};
   let answers = 0;
-  await Promise.all(SHOPS.filter(s => s.lists).map(async shop => {
+  const only = process.argv.slice(4);
+  await Promise.all(SHOPS.filter(s => s.lists && (!only.length || only.includes(s.name))).map(async shop => {
     // A shop that does not answer today keeps yesterday's lists.
     try { const pick = await survey(shop, index, released, sets); if (pick.length) { out[shop.name] = pick; answers++; } } catch (e) { console.error(`${shop.name}: ${e.message}`); }
   }));

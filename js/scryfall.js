@@ -1,13 +1,17 @@
 import { fingerprint } from './recognize.js';
+import { myTurn, shutOut } from './pace.js';
 const API = 'https://api.scryfall.com';
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 async function fetchOk(url, retries = 3, limit = 2e4, more = {}) {
+  const cards = url.startsWith(`${API}/cards/`);
   for (let n = 0; ; n++) {
+    if (cards) await myTurn();
     let r = null;
     const stop = new AbortController(), timer = setTimeout(() => stop.abort(), limit); // for an answer to begin, not to finish
     try { r = await fetch(url, { ...more, signal: stop.signal }); } catch { /* offline, dropped or silent: retry below */ } finally { clearTimeout(timer); }
     if (r?.ok) return r;
+    if (cards && r?.status === 429) shutOut();
     if (n === retries || (r && r.status !== 429 && r.status < 500)) throw new Error(`Could not reach ${new URL(url).host}. Check your connection and try again.`);
     await wait(1000 * 2 ** n);
   }
@@ -25,7 +29,6 @@ async function fetchCards(code) {
     const page = await (await fetchOk(url)).json();
     cards.push(...page.data);
     url = page.has_more ? page.next_page : null;
-    if (url) await wait(500);
   }
   return cards;
 }
@@ -38,7 +41,6 @@ export const fetchPrices = async code => toPrices(await fetchCards(code));
 export async function fetchCardPrices(ids) {
   const out = {};
   for (let i = 0; i < ids.length; i += 75) {
-    if (i) await wait(200);
     const body = JSON.stringify({ identifiers: ids.slice(i, i + 75).map(id => ({ id })) });
     Object.assign(out, toPrices((await (await fetchOk(`${API}/cards/collection`, 2, 2e4, { method: 'POST', headers: { 'content-type': 'application/json' }, body })).json()).data));
   }

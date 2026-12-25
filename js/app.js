@@ -9,12 +9,13 @@ import { ANY, choosePrints, samePage, likest, seenThrough, setsOn, addCard } fro
 import { librarySize, haveLibrary, fetchLibrary } from './catalog.js';
 import { shows, quality, merge, doubt, missing, front, BASIC } from './pages.js';
 import { relight, poor } from './light.js';
-import { SHOPS, FACE_TO_FACE, delivered, readShop, bySet, indexSets, matchShop, deckTitle } from './boxshops.js';
+import { SHOPS, FACE_TO_FACE, LINKS, delivered, readShop, bySet, indexSets, matchShop, deckTitle } from './boxshops.js';
 import { apply, slotCentre, CARD_W, CARD_H } from './recognize.js';
 import { startCamera, cameraOn, setShape, grab } from './camera.js';
 import * as signal from './signal.js';
 import { keepFresh } from './update.js';
 import { VERSION } from './version.js';
+import { isSearch, byName, look, prepare, EXAMPLES } from './finder.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
@@ -620,13 +621,6 @@ let lists = sane(read('lists'), goodLists) || {}; // which lists of each shop to
 // Face to Face is asked product by product, only for the set on screen: name -> { at, busy, offer, failed }. Refresh sets `since`.
 const ftf = new Map();
 let since = 0, reading = 0, asked = 0;
-// Shops that deliver to Ontario but are linked, not read: their terms do not allow it, or their pages do not permit it.
-const MORE = [['In Ontario', [['401 Games, Toronto', q => `https://store.401games.ca/search?q=${q}`], ['Hobbiesville, Ottawa and Toronto', q => `https://www.hobbiesville.com/search?q=${q}`],
-  ['Board Game Bliss, Toronto', q => `https://www.boardgamebliss.com/search?q=${q}`], ['Untouchables, Mississauga', q => `https://untouchables.ca/search?q=${q}`], ['Deck Out Gaming, Oshawa', q => `https://deckoutgaming.ca/search?q=${q}`],
-  ['Game Knight, London', q => `https://www.gameknightleagues.com/search?q=${q}`], ['J&J Cards, Waterloo', q => `https://shop.jjcards.com/search.asp?keyword=${q}`], ['Chimera Gaming, Kitchener', q => `https://chimeragamingonline.com/search?q=${q}`],
-  ["Wizard's Tower, Ottawa", q => `https://wizardtower.com/search?q=${q}`], ['Danireon, Ottawa', q => `https://www.danireon.com/search?q=${q}`], ['GT Games, Carleton Place', q => `https://gtgames.ca/search?q=${q}`]]],
-['Elsewhere', [['Always Games, Laval', q => `https://alwaysgames.ca/search?q=${q}`], ['The Mythic Store, Québec City', q => `https://themythicstore.com/search?q=${q}`], ['Carta Magica, Montreal', q => `https://www.cartamagica.com/products/search?q=${q}`],
-  ['eBay', q => `https://www.ebay.ca/sch/i.html?_nkw=${q}`], ['Amazon', q => `https://www.amazon.ca/s?k=${q}`], ['Google Shopping', q => `https://www.google.ca/search?tbm=shop&q=${q}`]]]];
 // mtgcompare.app has a page for each regular set since 2018.
 const comparePage = g => g.date < '2018' || /secret lair|promo|mystery|jumpstart|double feature|^time spiral|^(double|ultimate|iconic) masters$|^modern horizons$|^battlebond|^masters 25|^unstable/i.test(g.set) ? null
   : `https://mtgcompare.app/ca/sets/${slug(g.set.replace(/^(Universes Beyond|Magic: The Gathering):\s*/i, ''))}`;
@@ -723,7 +717,7 @@ function boxCard(g, [id, name, , usd], face) {
     ...out.sort((a, b) => a.price - b.price).map(o => el('a', { href: o.url, target: '_blank', rel: 'noopener', className: 'shop gone' }, el('span', {}, o.shop.name), el('span', { className: 'amount' }, el('small', { textContent: o.other ? 'English sold out' : 'sold out' }), money(o.price)))),
     face.failed ? el('p', { className: 'note', textContent: 'No answer from Face to Face.' }) : null,
     el('div', { className: 'chips' }, compare ? away(compare, 'Compare 180+ Canadian stores') : null, away(`https://www.tcgplayer.com/product/${id}`, usd == null || !rate ? 'US market price' : `US market price: ${money(cad(usd))} CAD`)),
-    el('details', {}, el('summary', { textContent: 'Search other shops' }), ...MORE.map(([where, shops]) => el('div', { className: 'more' }, el('b', { textContent: where }), ...shops.map(([shop, url]) => away(url(q), shop))))));
+    el('details', {}, el('summary', { textContent: `Look in ${LINKS.reduce((t, [, l]) => t + l.length, 0)} more shops` }), ...LINKS.map(([where, shops]) => el('div', { className: 'more' }, el('b', { textContent: where }), ...shops.map(([shop, city, url]) => away(url + q, city ? `${shop}, ${city}` : shop))))));
 }
 function showAge() {
   const at = list => list.map(s => market.shops[s.name]?.at).filter(Boolean), quiet = SHOPS.filter(s => silent.has(s.name)), heard = at(SHOPS.filter(s => !silent.has(s.name))), ever = at(SHOPS);
@@ -854,30 +848,43 @@ function tile(c, place) {
     everything ? el('em', { textContent: from.name }) : null, place ? el('em', { textContent: place.text }) : null,
     el('em', { textContent: o ? `Have ${owns(o)}` : 'Missing' }), el('span', { className: 'price', textContent: money(price(c)) }));
 }
-const LIMIT = 300;
+// What the search needs to know of your copies.
+const mineOf = c => { const o = owned.get(c.id); return { n: o?.n || 0, f: o?.f || 0, usd: usdOf(c)[o && !o.n ? 1 : 0] ?? null, cad: price(c) }; };
+// Shows those of `cards` that the search box asks for, as `draw` makes them, and `limit` of them at most. `none` is what to say if there are none.
+let looking = 0;
+async function showFound(cards, draw, none, limit = Infinity) {
+  const q = $('find').value.trim(), turn = ++looking, say = t => { $('found').textContent = t; };
+  let found = cards;
+  if (isSearch(q)) {
+    const r = await look(q, cards, mineOf, (n, all) => { if (turn === looking) say(`Getting the texts of your cards, ${n} of ${all}\u2026`); });
+    if (turn !== looking) return; // you typed on meanwhile
+    found = r.found; const mine = found.filter(total);
+    say([`${many(found.length, 'card')} found${rate && mine.length ? `, ${mine.length < found.length ? 'yours are ' : ''}worth about ${money(mine.reduce((t, c) => t + worth(c), 0))}` : ''}.`, ...r.notes, r.lacking ? `${many(r.lacking, 'card')} could not be searched, because ${r.lacking === 1 ? 'its text is' : 'their texts are'} not on this phone yet. They come when you are online.` : ''].filter(Boolean).join(' '));
+  } else { if (q) found = byName(cards, q); say(''); }
+  $('list').replaceChildren(...found.slice(0, limit).map(draw));
+  const rules = q && !found.length && !isSearch(q) && /[a-z]{3}/i.test(q) ? el('button', { textContent: `Look for \u201c${q}\u201d in the rules text`, onclick: () => searchFor(`o:"${q.replaceAll('"', '')}"`) }) : null;
+  $('listNote').replaceChildren(!found.length ? el('span', { textContent: `${none} ` }) : found.length > limit ? `Showing the first ${limit} of ${found.length}. Type more to narrow it down.` : '', ...(rules ? [rules] : []));
+}
+const searchFor = q => { $('find').value = q; $('findKeys').hidden = false; drawCards(); };
+const searchHelp = () => show('Search your cards', null, el('p', { textContent: 'Type a name or a number. Or search the way you do at Scryfall. Tap one to try it:' }),
+  el('div', { className: 'opts' }, ...EXAMPLES.map(([q, what]) => el('button', { className: 'opt', onclick: () => { dlg.close(); searchFor(q); } }, el('span', {}, el('code', { textContent: q }), el('small', { textContent: what }))))),
+  el('p', { className: 'note' }, 'Put them together as you like. Most of ', el('a', { href: 'https://scryfall.com/docs/syntax', target: '_blank', rel: 'noopener', textContent: 'Scryfall\u2019s search words' }), ' work here too, for the cards you have.'));
 function drawEverything() {
-  const mine = library.sets.flatMap(s => s.cards.filter(total)), q = $('find').value.trim().toLowerCase().replace(/^#/, '');
-  const copies = mine.reduce((t, c) => { const o = owned.get(c.id); return t + o.n + o.f; }, 0), n = library.sets.length;
+  const mine = library.sets.flatMap(s => s.cards.filter(total)), copies = mine.reduce((t, c) => { const o = owned.get(c.id); return t + o.n + o.f; }, 0), n = library.sets.length;
   $('sum').textContent = `${mine.length} different cards from ${n} set${n === 1 ? '' : 's'}, ${copies} in total`;
   $('worth').textContent = rate ? `Worth about ${money(mine.reduce((t, c) => t + worth(c), 0))} CAD` : 'Prices not loaded yet';
   $('asOf').textContent = rate ? `TCGplayer prices, at $1 US = $${rate.cad.toFixed(2)} Canadian` : '';
-  const exact = c => c.num.toLowerCase() === q, found = !q ? mine : [...mine.filter(exact), ...mine.filter(c => !exact(c) && c.name.toLowerCase().includes(q))];
-  $('list').replaceChildren(...found.slice(0, LIMIT).map(c => tile(c, library.places.get(c.id))));
-  $('listNote').textContent = !mine.length ? 'No cards yet. Scan a page first.' : !found.length ? 'None of your cards match.' : found.length > LIMIT ? `Showing the first ${LIMIT} of ${found.length}. Type a name to narrow it down.` : '';
+  return showFound(mine, c => tile(c, library.places.get(c.id)), mine.length ? 'None of your cards match.' : 'No cards yet. Scan a page first.', 300);
 }
 function drawCards() {
-  $('listNote').textContent = ''; drawBackup();
+  drawBackup();
   if (everything) return drawEverything();
-  if (!set) { $('sum').textContent = 'Choose a set to see its cards.'; $('list').replaceChildren(); return; }
-  const have = set.cards.filter(total).length, q = $('find').value.trim(), places = placesIn([...scans, ...others], code => code === set.code ? set.cards : null);
+  if (!set) { $('sum').textContent = 'Choose a set to see its cards.'; $('list').replaceChildren(); $('listNote').textContent = ''; return; }
+  const have = set.cards.filter(total).length, places = placesIn([...scans, ...others], code => code === set.code ? set.cards : null);
   $('sum').textContent = `${have} of ${set.cards.length} cards, ${set.cards.length - have} missing`;
   $('worth').textContent = !prices || !rate ? 'Prices not loaded yet' : `Yours are worth about ${money(set.cards.reduce((t, c) => t + worth(c), 0))} CAD`;
   $('asOf').textContent = !prices || !rate ? '' : `TCGplayer prices from ${new Date(prices.at).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })}, at $1 US = $${rate.cad.toFixed(2)} Canadian`;
-  $('list').replaceChildren(...(q ? match(q) : set.cards.keys().toArray?.() ?? [...set.cards.keys()]).filter(p => filter === 'all' || (filter === 'have') === !!total(set.cards[p])).map(p => {
-    const c = set.cards[p];
-    return tile(c, total(c) ? places.get(c.id) : null);
-  }));
-  if (!$('list').children.length) $('listNote').textContent = 'No cards match.';
+  return showFound(set.cards.filter(c => filter === 'all' || (filter === 'have') === !!total(c)), c => tile(c, total(c) ? places.get(c.id) : null), 'No cards match.');
 }
 function download(blob, name) {
   const a = el('a', { href: URL.createObjectURL(blob), download: name });
@@ -1219,6 +1226,11 @@ async function useSet(full) {
 }
 
 $('camStart').onclick = startCamera;
+// The phone's own share menu, with the address of this app. Where there is none, the address is copied.
+if ($('share')) $('share').onclick = async () => {
+  const url = new URL('.', location).href, send = { title: document.title, text: 'Take a photo of a page of your Magic binder, and this app knows every card on it. It is free:', url };
+  try { if (navigator.canShare?.(send)) return await navigator.share(send); await navigator.clipboard.writeText(url); toast('The link is copied. Paste it into a message.'); } catch (e) { if (e.name !== 'AbortError') show('Share this app', null, el('p', { textContent: 'Send this address to your friend:' }), el('p', {}, el('b', { textContent: url }))); }
+};
 // Where the browser can put the app on the home screen, a button offers it.
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); $('install').hidden = false; $('install').lastChild.onclick = () => { $('install').hidden = true; e.prompt(); }; });
 addEventListener('appinstalled', () => { $('install').hidden = true; });
@@ -1244,7 +1256,23 @@ $('file').onchange = async () => {
   $('file').value = ''; signal.batch(reads);
 };
 $('setBtn').onclick = chooseSet; $('csv').onclick = exportCsv; if ($('xlsx')) $('xlsx').onclick = exportExcel; if ($('page')) $('page').onclick = exportPage; if ($('backup')) $('backup').onclick = openBackup; $('reprice').onclick = async () => { if (!set) return; await refreshPrices(true); if (everything) await refreshOthers(true); if (set === anySet) toast('Prices updated.'); };
-$('scope').onclick = e => { if (e.target.dataset.s) showEverything(e.target.dataset.s === 'all'); }; $('find').oninput = drawCards;
+$('scope').onclick = e => { if (e.target.dataset.s) showEverything(e.target.dataset.s === 'all'); }; 
+// Names are looked up letter by letter. A search in Scryfall's way waits for a short pause, so that half-typed words do not count.
+let pause;
+$('find').oninput = () => { clearTimeout(pause); if (isSearch($('find').value)) pause = setTimeout(drawCards, 350); else drawCards(); };
+$('find').onfocus = () => { if ($('findKeys')) $('findKeys').hidden = false; const cards = everything ? library?.sets.flatMap(s => s.cards.filter(total)) : set?.cards; if (cards?.length) prepare(cards); };
+if ($('findKeys')) {
+  $('findHelp').onclick = searchHelp;
+  // The keys go with the keyboard, but not at once: everything below moves up then, and a tap on a card would miss it.
+  $('find').onblur = () => setTimeout(() => { if (document.activeElement !== $('find') && !$('find').value) $('findKeys').hidden = true; }, 400);
+  $('findKeys').onpointerdown = e => e.preventDefault(); // the keyboard stays
+  $('findKeys').onclick = e => {
+    const f = $('find'), k = e.target.dataset.k; if (!k) return;
+    let at = f.selectionEnd ?? f.value.length; if (f.value[at] === '"' && (f.value.slice(0, at).match(/"/g) || []).length % 2) at++; // after the quotes it was in
+    const word = `${/(^|[\s(-])$/.test(f.value.slice(0, at)) ? '' : ' '}${k}${k === 'or' ? ' ' : ''}`; f.setRangeText(word, at, at, 'end'); if (k.endsWith('""')) f.setSelectionRange(at + word.length - 1, at + word.length - 1);
+    f.focus(); f.oninput();
+  };
+}
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   document.querySelectorAll('nav button').forEach(o => o.classList.toggle('on', o === b));
   for (const t of ['scan', 'cards', 'boxes']) if ($(t)) $(t).hidden = b.dataset.tab !== t;
@@ -1258,9 +1286,11 @@ $('filter').onclick = e => { if (!e.target.dataset.f) return; filter = e.target.
   if (testing) drawTest();
   navigator.storage?.persist?.();
   const last = settings.get('set') === ANY ? anySet : settings.get('set') && await db.get('sets', settings.get('set'));
-  last && !last.part ? await useSet(last) : chooseSet();
+  const old = settings.get('moved') ? null : await oldCards().catch(() => null); // that question comes first, and leads on to the sets
+  if (last && !last.part) await useSet(last); else if (!old) chooseSet();
   if (set && !testing) checkEmptyPockets();
-  const old = settings.get('moved') ? null : await oldCards().catch(() => null);
   if (old) offerMove(old);
+  // So that a search in the rules text is quick, and works without internet later
+  if (!testing) setTimeout(() => { if (navigator.onLine !== false && owned.size) prepare([...owned.keys()].map(id => ({ id }))); }, 2e4);
   keepFresh(() => !dlg.open && !$('scan').hidden && !cameraOn() && !pagesLeft() && !testing && !$('find').value && document.activeElement?.tagName !== 'INPUT').catch(() => {});
 })();
