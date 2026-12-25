@@ -4,6 +4,10 @@ on:
   schedule:
     - cron: '23 5 * * 6'
   workflow_dispatch:
+    inputs:
+      only:
+        description: Only these shops, by their short names in js/cardshops.js, like taps,house
+        default: ''
   push:
     branches: [main]
     paths: [tools/find_cards.mjs, .github/workflows/cards.yml]
@@ -20,10 +24,12 @@ jobs:
         with:
           node-version: 22
       - name: Find cards
+        env:
+          ONLY: ${{ inputs.only }}
         run: |
           mkdir -p out /tmp/last
           (git fetch --depth=1 origin cards && git archive FETCH_HEAD | tar -x -C /tmp/last) || echo 'No files of last time'
-          node tools/find_cards.mjs out /tmp/last
+          node tools/find_cards.mjs out /tmp/last --only "$ONLY"
           cat out/cards.json
       - name: Save to the cards branch
         run: |

@@ -142,3 +142,16 @@ test('a shop that says "too many requests" is asked more slowly, and what went w
   const real = globalThis.fetch, at = []; let n = 0; globalThis.fetch = async () => { at.push(Date.now()); n++; return n === 2 ? new Response('', { status: 429 }) : n === 5 ? new Response('', { status: 404 }) : new Response('x'); };
   try { const ask = asker({ gap: 20, pause: 5 }); for (let i = 0; i < 4; i++) assert.equal(await ask('https://shop.ca/x'), 'x'); assert.deepEqual(ask.odd, { 404: 1, 429: 1 }); assert.ok(at[1] - at[0] >= 18 && at[3] - at[2] >= 38, at.map(t => t - at[0]).join()); } finally { globalThis.fetch = real; }
 });
+
+test('a shop that says "not found" to everything once it was asked too often is still read to the end', async () => {
+  const real = globalThis.fetch, site = 'https://shop.ca', n = 60, seen = []; let refused = 0;
+  globalThis.fetch = async url => { const now = Date.now(); seen.push(now); if (seen.filter(t => t > now - 200).length > 20) { refused++; return new Response('', { status: 404 }); }
+    return new Response(url.endsWith('/sitemap.xml') ? Array.from({ length: n }, (_, i) => `<sitemap><loc>${site}/sitemap_products_${i + 1}.xml?from=1&amp;to=2</loc></sitemap>`).join('') : `<url><loc>${site}/products/p-${/products_(\d+)/.exec(url)[1]}</loc></url>`); };
+  try { const l = await readShop({ name: 'Shop', site }, asker({ gap: 3, pause: 8 }), quiet, 60); assert.equal(new Set(l).size, n); assert.ok(refused > 0 && refused < n, String(refused)); } finally { globalThis.fetch = real; }
+});
+test('one shop alone: the others stay as they were, and are not asked', async () => {
+  const good = { 'one.ca': FIRST, 'www.two.ca': [['mtg-shockdominaria', '']] }, last = await run(good), asked = [], out = dir(), one = SHOPS[0], ask = web(good);
+  await build({ out, last, shops: SHOPS, only: [one.id], ask: (...a) => { const f = ask(...a); return (u, ...b) => { asked.push(u); return f(u, ...b); }; }, today: '2027-02-03', log: quiet });
+  const [was, now] = [last, out].map(d => JSON.parse(readFileSync(join(d, 'cards.json')))); assert.deepEqual(Object.keys(now.shops).sort(), Object.keys(was.shops).sort()); assert.equal(now.shops[one.id].at, '2027-02-03'); for (const s of SHOPS.slice(1)) assert.deepEqual(now.shops[s.id], was.shops[s.id]);
+  assert.ok(asked.length && asked.every(u => u.startsWith(one.site) || u.includes('scryfall')), asked.join());
+});

@@ -2,8 +2,9 @@
 // the address, above all of special versions. So .github/workflows/cards.yml reads the shops' sitemaps once a week, where all their
 // products are listed, and saves the addresses for the app.
 //
-//   node tools/find_cards.mjs OUT [LAST] [--keep DIR]      LAST holds the files of last time. What was read stays in DIR, and is taken
-//                                                          from there next time, to try things out without asking the shops again
+//   node tools/find_cards.mjs OUT [LAST] [--only ID,ID] [--keep DIR]      LAST holds the files of last time. --only: read just these shops,
+//                                                          the others stay as they were. What was read stays in DIR, and is taken from there
+//                                                          next time, to try things out without asking the shops again
 //
 // OUT/cards.json          { format, at, files: N, shops: { id: { pages, at } } }
 // OUT/names/<bucket>.json { key: { shop id: [rest, ...] } }: a page is at key-rest, or at what follows if the rest starts with "/"
@@ -18,22 +19,23 @@ const LEAST = .7;   // of last time's pages. A shop with fewer is not believed
 
 // ---------- reading ----------
 const wait = ms => new Promise(ok => setTimeout(ok, ms));
-// One request after the other, half a second apart, and more patience after each that failed. A shop that finds that too quick (429) is asked more slowly
-// from then on. `odd` counts the answers that were none, by their number.
+// One request after the other, half a second apart, and more patience after each that failed. A shop that finds that too quick says so with 429, or like
+// Taps Games with 404 for everything after about a hundred requests. It is asked more slowly then, and bit by bit quicker again. `odd` counts the
+// answers that were none, by their number.
 export function asker({ gap = 500, pause = 4e3, tries = 3 } = {}) {
-  const odd = {};
+  const odd = {}, least = gap;
   let free = 0;
-  const ask = async url => {
+  const ask = async (url, most = tries) => {
     for (let n = 1; ; n++) {
       await wait(free - Date.now());
       let r = null, body = null;
       try { r = await fetch(url, { headers: { 'User-Agent': 'mega-scanner-9000/1.0' }, signal: AbortSignal.timeout(60e3) }); body = await r.text(); } catch { /* no answer, or half of one */ }
       free = Date.now() + gap;
-      if (r?.ok && body !== null) return body;
+      if (r?.ok && body !== null) { gap = Math.max(least, gap * .98); return body; }
       const said = r?.status ?? 'none'; odd[said] = (odd[said] ?? 0) + 1;
-      if (said === 429) gap = Math.min(2 * gap, 4e3);
-      if (n === tries) throw new Error(`${url} answered ${r?.status ?? 'nothing'}`);
+      if (said === 429 || said === 404) gap = Math.min(2 * gap, 8 * least);
       free += Math.max(pause * 2 ** (n - 1), 1e3 * Math.min(+r?.headers.get('retry-after') || 0, 30));
+      if (n === most) throw new Error(`${url} answered ${r?.status ?? 'nothing'}`);
     }
   };
   return Object.assign(ask, { odd });
@@ -176,18 +178,17 @@ export function pack(cards, last) {
   return files.map(l => `{${l.join(',\n')}}`);
 }
 
-// A shop's products as "handle<tab>title" lines, one text per list. Now and then a list is "not found" for a moment, so those that failed are asked for
-// again at the end. If two of a hundred are missing even then, the shop is taken as it is. One that is too slow today has its turn next week.
-export async function readShop({ name, site }, ask, log = console.error, pause = 2e4, most = 18 * 6e4) {
-  const end = Date.now() + most;
-  const lists = listsIn(await ask(`${site}/sitemap.xml`), site), out = [];
+// A shop's products as "handle<tab>title" lines, one text per list. Lists that gave no answer are asked for again at the end. If two of a hundred are
+// missing even then, the shop is taken as it is. One that is too slow today has its turn next week.
+export async function readShop({ name, site }, ask, log = console.error, pause = 3e4, most = 20 * 6e4) {
+  const end = Date.now() + most, lists = listsIn(await ask(`${site}/sitemap.xml`), site), out = [];
   let todo = lists;
   for (let round = 0; todo.length && round < 4; round++) {
     if (round) await wait(pause);
     const failed = [];
     for (const url of todo) {
       if (Date.now() > end) throw new Error(`too slow, ${out.length} of ${lists.length} lists in ${Math.round(most / 6e4)} minutes`);
-      try { out.push(productsIn(await ask(url)).map(p => p.join('\t')).join('\n')); } catch (e) { failed.push(url); if (failed.length > Math.max(2, lists.length * .1)) throw e; }
+      try { out.push(productsIn(await ask(url, 1)).map(p => p.join('\t')).join('\n')); } catch (e) { failed.push(url); if (!out.length && failed.length > 4) throw e; }
     }
     todo = failed;
   }
@@ -210,7 +211,7 @@ async function readScryfall(ask, log) {
   return { names, sets, special };
 }
 
-export async function build({ out, last, keep, shops = CARD_SHOPS, ask = asker, pause, today = new Date().toISOString().slice(0, 10), log = console.error }) {
+export async function build({ out, last, keep, only, shops = CARD_SHOPS, ask = asker, pause, today = new Date().toISOString().slice(0, 10), log = console.error }) {
   const json = f => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return null; } };
   const kept = async (name, load) => {
     if (keep && existsSync(`${keep}/${name}`)) return readFileSync(`${keep}/${name}`, 'utf8');
@@ -220,7 +221,7 @@ export async function build({ out, last, keep, shops = CARD_SHOPS, ask = asker, 
   };
   const before = last && json(`${last}/cards.json`), found = new Map();
   const { names, sets, special } = JSON.parse(await kept('scryfall.json', async () => JSON.stringify(await readScryfall(ask({ gap: 200 }), log))));
-  await Promise.all(shops.map(async shop => {
+  await Promise.all(shops.filter(s => !only || only.includes(s.id)).map(async shop => {
     const start = Date.now();
     let texts, asks; // texts: list by list, or in one piece from DIR
     try {
@@ -256,7 +257,7 @@ export async function build({ out, last, keep, shops = CARD_SHOPS, ask = asker, 
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  const args = process.argv.slice(2), at = args.indexOf('--keep'), keep = at < 0 ? undefined : args.splice(at, 2)[1];
-  if (!args[0]) { console.error('node tools/find_cards.mjs OUT [LAST] [--keep DIR]'); process.exit(1); }
-  await build({ out: args[0], last: args[1], keep }).catch(e => { console.error(e.message); process.exit(1); });
+  const args = process.argv.slice(2), take = name => { const at = args.indexOf(name); return at < 0 ? undefined : args.splice(at, 2)[1]; }, keep = take('--keep'), only = take('--only')?.split(',').filter(Boolean);
+  if (!args[0]) { console.error('node tools/find_cards.mjs OUT [LAST] [--only ID,ID] [--keep DIR]'); process.exit(1); }
+  await build({ out: args[0], last: args[1], keep, only: only?.length ? only : undefined }).catch(e => { console.error(e.message); process.exit(1); });
 }
