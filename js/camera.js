@@ -56,7 +56,7 @@ function fit() {
   if (!W || (page && !wide)) return;
   usual = page ? enlarge(W, H, w, h, wide, page) : 1; zoom = page ? within(usual * pinch) : 1;
   const [x, y, gw, gh] = place(), shift = page ? [(x + gw / 2 - w / 2) * (1 - zoom), (y + gh / 2 - h / 2) * (1 - zoom)] : [0, 0]; // from the middle of the grid
-  $('cam').style.setProperty('--zoom', zoom); $('cam').style.setProperty('--shift', shift.map(v => `${v.toFixed(1)}px`).join(' ')); b.hidden = zoom < 1.05; b.textContent = `${zoom.toFixed(1)}\u00d7`; b.ariaLabel = `Zoom ${zoom.toFixed(1)}. Tap for the usual zoom`;
+  $('cam').style.setProperty('--zoom', zoom); $('cam').style.setProperty('--shift', shift.map(v => `${v.toFixed(1)}px`).join()); b.hidden = zoom < 1.05; b.textContent = `${zoom.toFixed(1)}\u00d7`; b.ariaLabel = `Zoom ${zoom.toFixed(1)}. Tap for the usual zoom`;
 }
 export function setShape(shape) {
   const [cols, rows] = shape || [0, 0], box = $('cam').style;
