@@ -25,12 +25,15 @@ export const quality = x => x.shot ? x.shotScore : x.seen ? Math.max(.5, likenes
 const chosen = x => x.byHand ?? ((x.status === 'sure' && readAs(x) !== x.card) || (x.status === 'empty' && readAs(x) != null));
 
 // Brings what was known into a new reading of the same page. Returns the pockets whose earlier photo is the better one.
-export function merge(old, next) {
+// `said` tells which pockets of the newer page a person decided on: that is the last word. The copy that such a pocket had given stays with it, so that
+// it can be taken back.
+export function merge(old, next, said = () => false) {
   // A photo in which far fewer cards are recognised says little about pockets where it sees nothing.
   const poor = next.filter(x => x.status === 'sure').length < old.filter(shows).length * .7, keep = [];
   next.forEach((x, i) => {
     const o = old[i], c = closest(x), other = card => c.card !== card && c.score >= .6 && c.score > likeness(x, card) + .15;
     if (!o) return;
+    if (said(x) || (x.byHand && !o.byHand)) { if (x.added == null && o.added != null) { x.added = o.added; if (o.one) x.one = true; } return; }
     const same = () => Object.assign(x, { status: o.status, card: o.card, byHand: o.byHand });
     if (chosen(o) && x.card !== o.card && (readAs(x) === readAs(o) || (x.status !== 'sure' && !(o.status === 'sure' && other(o.card))))) {
       // The same misreading, or nothing clear: the person's word stands.

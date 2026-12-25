@@ -25,11 +25,11 @@ export async function listSets() {
   return data.filter(s => s.card_count && !s.digital).map(s => ({ code: s.code, name: s.name, date: s.released_at || '', count: s.card_count }));
 }
 
-async function fetchCards(code) {
+async function fetchCards(code, retries, limit) {
   const cards = [];
   let url = `${API}/cards/search?q=${encodeURIComponent('e:' + code)}&unique=prints&order=set&include_extras=true&include_variations=true`;
   while (url) {
-    const page = await (await fetchOk(url)).json();
+    const page = await (await fetchOk(url, retries, limit)).json();
     cards.push(...page.data);
     url = page.has_more ? page.next_page : null;
   }
@@ -115,12 +115,13 @@ export async function downloadSet({ code, name }, progress) {
   return { code, name, entries, prices: toPrices(cards), cards: cards.map(asCard) };
 }
 const asCard = c => ({ id: c.id, num: c.collector_number, name: c.name, rarity: c.rarity, lang: c.lang, finishes: c.finishes || [], img: (c.image_uris || c.card_faces?.[0]?.image_uris)?.small || '' });
-// Only what is in a set, without the fingerprints that scanning needs: { cards, usd }. It is kept for a week.
-export async function listCards(code) {
+// Only what is in a set, without the fingerprints that scanning needs: { cards, usd }. It is kept for a week. ask: false takes only a list that is
+// on the phone already, or null.
+export async function listCards(code, ask = true) {
   const box = await caches.open('set-lists').catch(() => null), key = `https://set-lists/${code}`, old = await box?.match(key).then(r => r?.json()).catch(() => null);
-  if (old && Date.now() - old.at < 7 * 864e5) return old;
+  if (!ask || (old && Date.now() - old.at < 7 * 864e5)) return old || null;
   try {
-    const cards = await fetchCards(code), list = { at: Date.now(), cards: cards.map(asCard), usd: toPrices(cards) };
+    const cards = await fetchCards(code, 1, 8e3), list = { at: Date.now(), cards: cards.map(asCard), usd: toPrices(cards) };
     await box?.put(key, new Response(JSON.stringify(list))).catch(() => {}); return list;
   } catch (e) { if (old) return old; throw e; }
 }

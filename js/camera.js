@@ -60,11 +60,12 @@ function fit() {
 }
 export function setShape(shape) {
   const [cols, rows] = shape || [0, 0], box = $('cam').style;
+  remember(); if (!shape) fingers.clear();
   page = cols * POCKET_W; name = `zoom:${shape}`; pinch = +kept.get(name) || 1; box.setProperty('--fill', cols * rows === 1 ? FRAME : 1);
   if (shape) { box.setProperty('--ratio', page / (rows * POCKET_H)); box.setProperty('--cols', cols); }
   $('guide').replaceChildren(...Array.from({ length: cols * rows }, () => document.createElement('i'))); // one <i> per pocket: signal.js lights them up
   $('guide').hidden = !stream || !shape;
-  fit();
+  refit();
 }
 export function view() {
   const { videoWidth: W, videoHeight: H } = $('video'), { offsetWidth: w, offsetHeight: h } = $('cam');
@@ -74,19 +75,23 @@ export function view() {
 // ---------- zooming with two fingers ----------
 // As in the phone's own camera: fingers apart make the picture larger, together smaller. `pinch` is how much larger than usual you want it, and it is
 // remembered for each shape of the grid. The auto scanner always shows as much of the table as it can.
-const MOST = 6, within = z => Math.min(MOST, Math.max(1, z)), fingers = new Map(); let kept = { get: () => null, set() {} }, name = '', usual = 1, pinch = 1, from = null;
+const MOST = 6, within = z => Math.min(MOST, Math.max(1, z)), fingers = new Map(); let kept = { get: () => null, set() {} }, name = '', usual = 1, pinch = 1, from = null, chosen = false;
 export function keepZoom(store) { kept = store; }
 const apart = () => { const [[a, b], [c, d]] = fingers.values(); return Math.hypot(a - c, b - d); };
 function down(e) {
   if (!page || e.pointerType !== 'touch') return;
-  fingers.set(e.pointerId, [e.clientX, e.clientY]); from = fingers.size === 2 ? { apart: Math.max(20, apart()), zoom } : null;
+  fingers.set(e.pointerId, [e.clientX, e.clientY]); begin();
 }
 function drag(e) {
   if (!fingers.has(e.pointerId)) return;
   fingers.set(e.pointerId, [e.clientX, e.clientY]);
-  if (from) { pinch = within(from.zoom * apart() / from.apart) / usual; fit(); }
+  if (from) { pinch = within(from.zoom * apart() / from.apart) / usual; chosen = true; fit(); }
 }
-function up(e) { if (fingers.delete(e.pointerId) && from) { from = null; kept.set(name, pinch.toFixed(3)); } }
+function up(e) { if (fingers.delete(e.pointerId)) { remember(); begin(); } }
+// Two fingers go on from the zoom there is: also after a third one, in another mode, or once the phone has been turned.
+function begin() { from = fingers.size === 2 ? { apart: Math.max(20, apart()), zoom } : null; }
+function refit() { fit(); begin(); }
+function remember() { if (chosen) kept.set(name, +pinch.toFixed(3)); chosen = false; }
 const asUsual = () => { pinch = 1; kept.set(name, 1); fit(); }, TOUCH = [['pointerdown', down], ['pointermove', drag], ['pointerup', up], ['pointercancel', up]];
 
 // ---------- the whole screen ----------
@@ -130,7 +135,7 @@ export async function startCamera(whenClosed) {
     const v = $('video');
     v.srcObject = stream; await v.play();
     if (document.hidden || !$('cam').offsetWidth) return stopCamera(); // the app or this tab was left meanwhile
-    closed = whenClosed; show(true); scrollTo(0, 0); v.onresize = fit; watch = new ResizeObserver(fit); watch.observe($('cam')); watch.observe($('guide')); fit(); $(page ? 'shoot' : 'camStop').focus({ preventScroll: true });
+    closed = whenClosed; show(true); scrollTo(0, 0); v.onresize = refit; watch = new ResizeObserver(refit); watch.observe($('cam')); watch.observe($('guide')); fit(); $(page ? 'shoot' : 'camStop').focus({ preventScroll: true });
     document.addEventListener('fullscreenchange', left); if (document.documentElement.requestFullscreen) fill(); stayAwake();
     $('camStop').onclick = done; $('zoom').onclick = asUsual; for (const [k, f] of TOUCH) $('cam').addEventListener(k, f);
     findLight(); setTimeout(findLight, 1000); // some phones only know of their light a little later
@@ -144,7 +149,7 @@ export function stopCamera() {
   if (stream) end(stream);
   stream = null; back?.destroy(); back = null; watch?.disconnect(); watch = null; awake?.release().catch(() => {}); awake = null;
   if (full) { full = false; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); }
-  fingers.clear(); from = null; for (const [k, f] of TOUCH) $('cam').removeEventListener(k, f);
+  remember(); fingers.clear(); from = null; for (const [k, f] of TOUCH) $('cam').removeEventListener(k, f);
   show(false);
   if (was) closed?.();
 }

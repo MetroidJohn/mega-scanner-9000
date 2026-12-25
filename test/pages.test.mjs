@@ -65,3 +65,11 @@ test('what is missing from a set', () => {
   assert.deepEqual(lack(), [0, 1, 2, 7], 'each name once, and no basic lands'); assert.deepEqual(lack('1', '3'), [1, 7]);
   assert.deepEqual(lack('5'), [0, 1, 2, 7], 'having only the special version does not fill the place of the regular one'); assert.deepEqual(lack('1', '2', '3', '8'), []);
 });
+test('what was decided on the newer page is the last word', () => {
+  const read = (card, score = .8) => ({ status: 'sure', card, candidates: [{ card, score }] }), old = [{ ...read('a'), added: 'a', one: true }, { ...read('b'), card: 'c', byHand: true, added: 'c', one: true }, { ...read('d'), added: 'd' }];
+  // Without a word about the new page, the correction from before holds
+  const plain = [read('a'), read('b'), read('d')]; merge(old, plain); assert.deepEqual(plain.map(x => x.card), ['a', 'c', 'd']);
+  // "Empty pocket", another card, and nothing said: the copies that those pockets had given stay with them, so that they can be taken back
+  const next = [{ ...read('a'), status: 'empty', card: null, byHand: true }, { ...read('b'), card: 'e', byHand: true }, read('d')], own = new Set(next.slice(0, 2)); merge(old, next, x => own.has(x));
+  assert.deepEqual(next.map(x => [x.status, x.card, x.added]), [['empty', null, 'a'], ['sure', 'e', 'c'], ['sure', 'd', 'd']]); assert.ok(next[0].one && next[1].one);
+});
