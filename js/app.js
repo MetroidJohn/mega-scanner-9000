@@ -373,10 +373,12 @@ const num = p => p == null ? '?' : `#${cardAt(p)?.num ?? '?'}`;
 const pageName = s => pockets(s) === 1 ? `Single card ${s.no}` : `Mixed page ${s.no}`;
 const from = s => { const l = setsOn(s.slots, cardAt); return !l.length ? '' : l.length < 3 ? `: ${l.join(', ')}` : `: cards from ${l.length} sets`; };
 const title = s => mixed(s) ? `${pageName(s)}${from(s)}` : s.start == null ? 'Page order unknown' : `${s.start % pockets(s) ? '' : `Page ${s.start / pockets(s) + 1}, `}${num(s.start)} to ${num(Math.min(s.start + pockets(s) - 1, set.cards.length - 1))}`;
-// What a slot on the little page map says: the card in it, the one missing from it, or the likely one with a question mark.
-function slotName(x) {
-  const c = cardAt(x.status === 'sure' ? x.card : x.expected ?? (typeof x.card === 'string' ? x.card : null));
-  return c ? `${c.num} ${front(c)}${x.status === 'check' ? '?' : ''}` : x.status === 'check' ? 'Check this one' : 'Empty';
+// What stands for a pocket in the list: a little picture of the card in it, of the one missing from it, or of the likely one, which gets a
+// question mark. If the picture does not load, its name takes the place.
+const slotCard = x => cardAt(x.status === 'sure' ? x.card : x.expected ?? (typeof x.card === 'string' ? x.card : null));
+function mini(x) {
+  const c = slotCard(x), said = c ? `${c.num} ${front(c)}${x.status === 'check' ? '?' : x.status === 'sure' ? '' : ', missing'}` : x.status === 'check' ? 'Check this one' : 'Empty', name = () => el('p', { textContent: said });
+  return c?.img ? el('img', { src: c.img, alt: said, loading: 'lazy', onerror: e => e.target.replaceWith(name()) }) : name();
 }
 // The cards on a page that the app is sure of, or that you said are there.
 const cardsOnPage = s => [...new Map(s.slots.filter(x => x.status === 'sure').map(x => cardAt(x.card)).filter(Boolean).map(c => [c.id, c])).values()];
@@ -390,12 +392,21 @@ function drawLast() {
 function drawScans() {
   drawLast();
   $('scans').replaceChildren(...scans.map(s => {
+    // A page that looks the same stays as it is, so that its pictures do not blink with every scan.
+    const key = JSON.stringify([title(s), s.slots.map(x => [x.status, slotCard(x)?.id])]), was = drawn.get(s);
+    if (was?.key === key) return was.item;
     const n = k => s.slots.filter(x => x.status === k).length, unsure = n('check'), gone = n('empty') + n('behind');
-    return el('button', { className: 'scan', onclick: () => review(s) },
-      el('b', { textContent: title(s) }), el('span', { textContent: `${many(n('sure'), 'card')}${mixed(s) ? gone && pockets(s) > 1 ? `, ${gone} empty` : '' : `, ${gone} missing`}` }), unsure ? el('span', { className: 'ask', textContent: `, ${unsure} to check` }) : null,
-      el('div', { className: 'slots', style: `--cols:${gridOf(s)[0]}` }, ...s.slots.map(x => el('div', { className: x.status }, el('p', { textContent: slotName(x) })))));
+    // The page itself opens with a tap on its name, and each card with one on its picture. Empty pockets are only on the page, and those to
+    // check come first, so that you need not look for them.
+    const order = [...s.slots.entries()].sort(([i, a], [j, b]) => (b.status === 'check') - (a.status === 'check') || i - j);
+    const item = el('div', { className: `scan${pockets(s) === 1 ? ' one' : ''}`, onclick: () => review(s) },
+      el('button', { className: 'about' }, el('b', { textContent: title(s) }), el('span', { textContent: `${many(n('sure'), 'card')}${mixed(s) ? gone && pockets(s) > 1 ? `, ${gone} empty` : '' : `, ${gone} missing`}` }), unsure ? el('span', { className: 'ask', textContent: `, ${unsure} to check` }) : null),
+      el('div', { className: 'strip' }, ...order.map(([i, x]) => slotCard(x) || x.status === 'check' ? el('button', { className: x.status, onclick: e => { e.stopPropagation(); fix(s, i); } }, mini(x)) : null)));
+    drawn.set(s, { key, item });
+    return item;
   }));
 }
+const drawn = new WeakMap(); // the pages in the list, as they were drawn last
 
 // ---------- dialogs ----------
 const dlg = $('dlg');

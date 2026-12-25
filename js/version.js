@@ -1,2 +1,2 @@
 // Written by tools/version.mjs.
-export const VERSION = '2026-12-25, 19';
+export const VERSION = '2026-12-25, 22';
