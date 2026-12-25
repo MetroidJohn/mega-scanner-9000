@@ -1,0 +1,34 @@
+# Once a week, finds which page each shop has for each Magic card, and saves them to the `cards` branch, where the app reads them.
+name: Shop cards
+on:
+  schedule:
+    - cron: '23 5 * * 6'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [tools/find_cards.mjs, .github/workflows/cards.yml]
+permissions:
+  contents: write
+concurrency: cards
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Find cards
+        run: |
+          mkdir -p out /tmp/last
+          (git fetch --depth=1 origin cards && git archive FETCH_HEAD | tar -x -C /tmp/last) || echo 'No files of last time'
+          node tools/find_cards.mjs out /tmp/last
+          cat out/cards.json
+      - name: Save to the cards branch
+        run: |
+          git checkout --orphan new-cards
+          git rm -rfq --cached .
+          git --work-tree=out add -A
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Shop cards $(date -u +%F)"
+          git push -f origin HEAD:refs/heads/cards
