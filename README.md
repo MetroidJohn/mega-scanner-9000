@@ -7,7 +7,7 @@ Lay your Magic: The Gathering cards on the table or open your binder, hold your 
 1. Open the link on your phone. "Install" puts the app on your home screen.
 2. Choose "Any set". The app gets a small fingerprint of every Magic card, about 12 MB, once. After that it also recognizes cards without internet.
 3. Choose how to scan:
-   - "Auto" starts the camera at once. Lay the cards on the table in any pattern and at any angle, and hold the phone above them. Every card is captured by itself and gets a green outline. While it cannot tell which card it is, the outline is orange, and it goes on trying. A card counts once for as long as it stays in its place, and a second copy beside it counts as another. After a card has been gone for 4 seconds, it can count again.
+   - "Auto" starts the camera at once. Lay the cards on the table in any pattern and at any angle, and hold the phone above them. Every card is captured by itself and gets a green outline. While it cannot tell which card it is, the outline is orange, and it goes on trying. A card counts once for as long as it stays in its place, and a second copy beside it counts as another. After a card has been gone for 4 seconds, it can count again. You can also deal cards onto a pile, one after the other: each needs to lie on top for about a second. Only two copies of the same card directly on top of each other count as one, so lay those side by side.
    - "3 × 3" is for a page of a binder: fit it in the grid and tap the round button. A ping means that all cards were recognized. Turn the page and go on, it reads the last one meanwhile.
    - "Single" is for one card at a time. In both, two fingers zoom, as in your phone's own camera. "From photos" takes pictures you already have, with "Auto" also of a whole table.
 4. The switch "To Collection" says where they go. On: straight into My Collection. Off: they are only shown under the camera, until you add them, all at once, page by page or card by card, or clear them.
@@ -24,7 +24,7 @@ If your binder is sorted by number, you can also open its set. Then the app show
 
 Open any card, and below its graph you see which of eleven Canadian shops have that very printing in stock, live, the cheapest with shipping to Ontario first. The tab Shop Search does the same for any card by its name, and finds the cheapest booster boxes and Commander decks.
 
-Hold the phone flat above the page. Tilt it slightly if there is glare, and turn on the flashlight if the phone's shadow falls on the page. For "Auto", 25 to 40 cm above the cards is best, not tilted by more than about 30 degrees. Cards that are half covered or cut off by the edge of the screen are captured as soon as they lie free.
+Hold the phone flat above the page. Tilt it slightly if there is glare, and turn on the flashlight if the phone's shadow falls on the page. For "Auto", 25 to 40 cm above the cards is best, not tilted by more than about 30 degrees. Cards that are half covered are captured as soon as they lie free, and those at the edge of the screen once most of them is in the picture.
 
 ## Good to know
 

@@ -81,7 +81,7 @@ rule('captured while still in the hand, then laid down beside; the finder sees s
   const cards = deck(4), c = cards[1]; each(play([...cards.filter(o => o !== c), { ...c, x: c.x + 20, y: c.y - 90, to: 3 }, { ...c, from: 3 }], { secs: 9, ghost: t => t > 3 && t < 4 ? { ...c, x: c.x + 20, y: c.y - 90 } : null }), cards);
 });
 rule('another card on the same spot counts, and then the first one again', () => {
-  const [a, b] = deck(2, () => [0, 0]), r = play([{ ...a, to: 4 }, { ...b, x: 2, from: 4, to: 9 }, { ...a, x: -2, from: 9 }], { secs: 13 }); assert.equal(times(r, a.name), 2); assert.equal(times(r, b.name), 1);
+  const [a, b] = deck(2, () => [0, 0]), r = play([{ ...a, to: 4 }, { ...b, x: 2, from: 4, to: 9 }, { ...a, x: -2.5, y: 1.7, t: a.t + .035, from: 9 }], { secs: 13 });       // some 3 mm and 2 degrees off, as a hand lays it assert.equal(times(r, a.name), 2); assert.equal(times(r, b.name), 1);
 });
 rule('everything laid out anew while the phone was away, with a second copy of one card', () => {
   const old = deck(6), now = deck(6).map((c, i) => ({ ...c, name: `new ${i}`, x: c.x + 15, from: 6 })); Object.assign(now[4], { name: old[0].name, face: old[0].face });

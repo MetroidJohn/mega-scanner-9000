@@ -36,13 +36,14 @@ async function look({ picture, time, area, id: number }) {
   for (const card of read) {
     if (out.size >= READS) break;
     const { x, y, w, h, scale } = cutOut(card.quad.map(p => p.map(v => v * k)), W, H), img = pixels(cut, picture, x, y, w, h, Math.round(w * scale), Math.round(h * scale)), id = ++ids, shapes = watch.shapes(card);
-    watch.asked(card); out.set(id, { card, left: shapes.length, answers: [], img: { data: img.data, width: img.width, height: img.height } });
+    out.set(id, { ticket: watch.asked(card), left: shapes.length, answers: [], img: { data: img.data, width: img.width, height: img.height } });
     for (const q of shapes) reads.push({ id, pixels: img.data.slice().buffer, width: img.width, height: img.height, corners: q.map(p => [(p[0] * k - x) * img.width / w, (p[1] * k - y) * img.height / h]), hint: card.hint });
   }
   picture.close();
   if (reads.length) postMessage({ reads }, reads.map(r => r.pixels));
-  for (const [what, list] of [['take', take], ['doubt', doubt]]) for (const { card, answer, extra } of list) postMessage({ what, key: card.key, answer, extra });
+  tell('take', take); tell('doubt', doubt);
 }
+const tell = (what, list) => { for (const { card, answer, extra } of list) postMessage({ what, key: card.key, answer, extra }); };
 
 // ---------- a single photo ----------
 const waiting = new Map();
@@ -59,6 +60,6 @@ onmessage = async ({ data }) => {
     if (data.picture) await look(data);
     else if (data.table) await whole(data.table);
     else if (waiting.has(data.id)) { waiting.get(data.id)(data.answer); waiting.delete(data.id); }
-    else if (out.has(data.id)) { const o = out.get(data.id); o.answers.push(data.answer); if (!--o.left) { out.delete(data.id); watch.heard(o.card, o.answers, o.img); } }
+    else if (out.has(data.id)) { const o = out.get(data.id); o.answers.push(data.answer); if (!--o.left) { out.delete(data.id); tell('take', watch.heard(o.ticket, o.answers, o.img).take); } }
   } catch (e) { postMessage({ trouble: e.message }); }
 };

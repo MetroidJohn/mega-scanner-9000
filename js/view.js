@@ -15,6 +15,21 @@ export function shared(a, b) {
   return n / 63;
 }
 
+// Which of the 8 by 11 pieces of card a (face of outline.js) lie under one of these cards, at least in part.
+export function under(a, on) {
+  const out = new Uint8Array(88), C = Math.cos(a.t), S = Math.sin(a.t);
+  for (const b of on) { if (Math.hypot(a.x - b.x, a.y - b.y) > 108) continue; const c = Math.cos(b.t), s = Math.sin(b.t); for (let i = 0; i < 88; i++) { const u = (i % 8 + .5) * 61 / 8 - 30.5, v = ((i >> 3) + .5) * 86 / 11 - 43, x = a.x + u * C - v * S - b.x, y = a.y + u * S + v * C - b.y; if (Math.abs(x * c + y * s) < 34.5 && Math.abs(y * c - x * s) < 47) out[i] = 1; } }
+  return out;
+}
+// What part of an outline, in pixels, lies in a picture of w by h.
+export function within(quad, w, h) {
+  let q = quad; for (const [i, side, at] of [[0, 1, 0], [0, -1, w], [1, 1, 0], [1, -1, h]]) {
+    q = q.flatMap((a, n) => { const b = q[(n + 1) % q.length], p = side * (a[i] - at) >= 0, r = side * (b[i] - at) >= 0, t = (at - a[i]) / (b[i] - a[i] || 1e-9), m = [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]; return p ? r ? [b] : [m] : r ? [m, b] : []; });
+    if (q.length < 3) return 0;
+  }
+  return Math.min(1, Math.abs(area(q) / area(quad)));
+}
+
 export const see = ({ R, T, f, cx, cy }, x, y) => { const z = R[6] * x + R[7] * y + T[2]; return [f * (R[0] * x + R[1] * y + T[0]) / z + cx, f * (R[3] * x + R[4] * y + T[1]) / z + cy]; };
 // The place on the table that is seen at a pixel.
 export function hit({ R, T, f, cx, cy }, u, v) {
@@ -92,7 +107,7 @@ function mirrored(view, m) {
 }
 // How far apart the tilts of two views are, in radians.
 export const between = (a, b) => Math.acos(Math.max(-1, Math.min(1, a.R[2] * b.R[2] + a.R[5] * b.R[5] + a.R[8] * b.R[8])));
-export const area = q => q.reduce((t, [x, y], i) => t + x * q[(i + 1) % 4][1] - y * q[(i + 1) % 4][0], 0) / 2;
+export const area = q => q.reduce((t, [x, y], i) => t + x * q[(i + 1) % q.length][1] - y * q[(i + 1) % q.length][0], 0) / 2;
 export const middle = ([a, b, c, d]) => {             // where the diagonals cross: also at a slant the card's own middle
   const x1 = c[0] - a[0], y1 = c[1] - a[1], x2 = d[0] - b[0], y2 = d[1] - b[1], n = x1 * y2 - y1 * x2, k = Math.abs(n) < 1e-9 ? .5 : ((b[0] - a[0]) * y2 - (b[1] - a[1]) * x2) / n;
   return [a[0] + k * x1, a[1] + k * y1];

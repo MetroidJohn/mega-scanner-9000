@@ -2,8 +2,10 @@
 //
 //   const photo = develop(img)              img: { data: RGBA, width, height }, 640 pixels on its longest side
 //   boxAt(spot)                             -> the corners of an upright rectangle where spot.js found a card
-//   face(photo, quad)                       -> 264 numbers: colours and brightness of 8 by 11 pieces, without shade and tint
+//   face(photo, quad, hidden)               -> 264 numbers: colours and brightness of 8 by 11 pieces, without shade and tint. hidden: optional, which of the 88 pieces
+//                                              something lies on (under of view.js); they say nothing, and null comes back if hardly any other is left
 //   alike(a, b)                             -> { same: -1 to 1, over: whether one of them is upside down }
+//   partly(a, b, hidden)                    -> the same for a face that was made with `hidden`: how alike the rest is, the same way up
 //   around(photo, quad, others)             -> the table next to a card, in 20 pieces, NaN where one of the others lies or the picture ends
 // quad: four corners in pixels, clockwise from the card's own top left.
 const GX = 8, GY = 11;
@@ -56,22 +58,25 @@ const COMMON = Float32Array.from(Int8Array.from(atob('6/v/Cfv/C/sBEvgAFvj/Gfn/Ff
 // The same upside down.
 export function upside(f) { const n = f.length / 3, o = new Float32Array(f.length); for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) o[i * 3 + c] = f[(n - 1 - i) * 3 + c]; return o; }
 
+export const LEAST = 12;                              // so many pieces have to be open for a card that is partly covered to be known again
 const raw = new Float32Array(GX * GY * 3);
-export function face(photo, quad) {
+export function face(photo, quad, hidden = null) {
   pieces(photo, toMap(quad), 1, 1, 62, 87, GX, GY, raw);
-  const out = new Float32Array(raw.length), n = GX * GY; let l = 0;
+  const out = new Float32Array(raw.length), n = GX * GY; let l = 0, open = n;
+  if (hidden) for (let i = 0; i < n; i++) if (hidden[i]) raw[i * 3] = raw[i * 3 + 1] = raw[i * 3 + 2] = NaN;
   for (let c = 0; c < 3; c++) {
-    let mean = 0, m = 0; for (let i = 0; i < n; i++) if (!Number.isNaN(raw[i * 3 + c])) { mean += raw[i * 3 + c]; m++; } if (m < n * .6) return null; mean /= m;
-    for (let i = 0; i < n; i++) if (Number.isNaN(raw[i * 3 + c])) raw[i * 3 + c] = mean;
+    let mean = 0, m = 0; for (let i = 0; i < n; i++) if (!Number.isNaN(raw[i * 3 + c])) { mean += raw[i * 3 + c]; m++; } if (m < (hidden ? LEAST : n * .6)) return null; mean /= m; open = hidden ? m : n;
+    if (!hidden) for (let i = 0; i < n; i++) if (Number.isNaN(raw[i * 3 + c])) raw[i * 3 + c] = mean;
     // Without most of what is around each piece, a shadow or glare over half the card counts for little.
-    let sum = 0, q = 0; for (let y = 0; y < GY; y++) for (let x = 0; x < GX; x++) { let s = 0, k = 0; for (let v = Math.max(0, y - 2); v <= Math.min(GY - 1, y + 2); v++) for (let u = Math.max(0, x - 2); u <= Math.min(GX - 1, x + 2); u++) { s += raw[(v * GX + u) * 3 + c]; k++; } const e = raw[(y * GX + x) * 3 + c] - .8 * s / k; out[(y * GX + x) * 3 + c] = e; sum += e; q += e * e; }
-    sum /= n; const k = (c ? .6 : 1) / (Math.sqrt(Math.max(0, q / n - sum * sum)) + .04); for (let i = 0; i < n; i++) { const v = Math.max(-2.5, Math.min(2.5, (out[i * 3 + c] - sum) * k)); out[i * 3 + c] = v; l += v * v; }
+    let sum = 0, q = 0; for (let y = 0; y < GY; y++) for (let x = 0; x < GX; x++) { const w = raw[(y * GX + x) * 3 + c]; if (w !== w) continue; let s = 0, k = 0; for (let v = Math.max(0, y - 2); v <= Math.min(GY - 1, y + 2); v++) for (let u = Math.max(0, x - 2); u <= Math.min(GX - 1, x + 2); u++) { const o = raw[(v * GX + u) * 3 + c]; if (o === o) { s += o; k++; } } const e = w - .8 * s / k; out[(y * GX + x) * 3 + c] = e; sum += e; q += e * e; }
+    sum /= open; const k = (c ? .6 : 1) / (Math.sqrt(Math.max(0, q / open - sum * sum)) + .04); for (let i = 0; i < n; i++) { if (raw[i * 3 + c] !== raw[i * 3 + c]) continue; const v = Math.max(-2.5, Math.min(2.5, (out[i * 3 + c] - sum) * k)); out[i * 3 + c] = v; l += v * v; }
   }
-  l = 1 / Math.sqrt(l || 1); let a = 0, b = 0; for (let i = 0; i < out.length; i++) { out[i] *= l; a += out[i] * COMMON[i]; b += out[i] * UPSIDE[i]; }
-  const m = a < b ? UPSIDE : COMMON; l = 0; for (let i = 0; i < out.length; i++) { out[i] -= m[i]; l += out[i] ** 2; }           // whichever way up it seems to be
+  l = Math.sqrt(open / n) / Math.sqrt(l || 1); let a = 0, b = 0; for (let i = 0; i < out.length; i++) { out[i] *= l; a += out[i] * COMMON[i]; b += out[i] * UPSIDE[i]; }
+  const m = a < b ? UPSIDE : COMMON; l = 0; for (let i = 0; i < out.length; i++) { if (hidden?.[i / 3 | 0]) continue; out[i] -= m[i]; l += out[i] ** 2; }           // whichever way up it seems to be
   l = 1 / Math.sqrt(l || 1); for (let i = 0; i < out.length; i++) out[i] *= l;
   return out;
 }
+export function partly(a, b, hidden) { let s = 0, l = 0; for (let i = 0; i < a.length; i++) if (!hidden[i / 3 | 0]) { s += a[i] * b[i]; l += b[i] ** 2; } return s / Math.sqrt(l || 1); }
 // over: true or false looks only that way round.
 export function alike(a, b, over) {
   let s = 0, t = 0; const n = a.length, m = n / 3;
