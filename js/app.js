@@ -247,7 +247,7 @@ async function file(r, photo, grid, home) {
     for (const slot of s.slots) if (slot.status === 'sure') { const p = slot.card; slot.card = null; await record(slot, p); }
     scans.unshift(s); await put('scans', s);
   });
-  lastPage = s; drawScans(); buzz(s); tellSets(s, doubtful).catch(() => {});
+  arrived(s); tellSets(s, doubtful).catch(() => {});
   if (s.cards) priceGuests(s.cards).then(drawScans);
   return s.slots;
 }
@@ -327,6 +327,10 @@ function samePrints(before, s) {
   const ids = new Set((s.cards || []).map(c => c.id));
   s.cards = [...s.cards || [], ...(before.cards || []).filter(c => !ids.has(c.id) && s.slots.some(x => x.card === c.id))];
 }
+function arrived(s) {
+  lastPage = s; drawScans(); buzz(s);
+  if (cameraOn()) $('camStop').dataset.n = ++shots;
+}
 async function fileMixed(s) {
   // The same page again is not counted again, also if it was scanned with its own set open. A single card is: it may be another copy.
   const here = set === anySet ? scans : others, one = pockets(s) === 1;
@@ -346,7 +350,7 @@ async function fileMixed(s) {
   const [first] = s.slots, card = first.status === 'sure' && cardAt(first.card);
   if (one && card) toast(`${front(card)}, ${card.sn}: added.`);
   else if (set !== anySet) toast(`These cards are not from ${set.name}. They are in your collection now, and the page is under \u201cAny set\u201d.`);
-  lastPage = s; drawScans(); buzz(s);
+  arrived(s);
   priceGuests(s.cards).then(drawScans);
   return s.slots;
 }
@@ -1365,7 +1369,9 @@ async function useSet(full) {
   if (!testing && (any || await haveLibrary())) openLibrary();
 }
 
-$('camStart').onclick = startCamera;
+// Closing the camera shows what it brought.
+let shots = 0;
+$('camStart').onclick = () => { shots = 0; delete $('camStop').dataset.n; startCamera(() => { if (shots) scrollTo({ top: ($('last').hidden ? $('scans') : $('last')).getBoundingClientRect().top + scrollY - document.querySelector('header').offsetHeight - 8, behavior: 'smooth' }); }); };
 // The phone's own share menu, with the address of this app. Where there is none, the address is copied.
 if ($('share')) $('share').onclick = async () => {
   const url = new URL('.', location).href, send = { title: document.title, text: 'Take a photo of a page of your Magic binder, and this app knows every card on it. It is free:', url };

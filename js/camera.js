@@ -1,16 +1,16 @@
-// The camera. Its view has the shape of the binder page and is as large as the screen allows, and a photo is what the view shows,
-// plus a little around it.
+// The camera. Its picture fills the whole screen, with a grid of the shape of the binder page on it, and a photo is what is in the grid, plus
+// a little around it.
 //
-//   setShape([across, down])  gives the view and its grid the shape of the page
-//   startCamera()             starts it, or says in the view that it is not available
+//   setShape([across, down])  gives the grid the shape of the page
+//   startCamera(closed)       starts it, or says that it is not available. `closed` is called when it is off again
 //   stopCamera()              stops it. "Done", the phone's Back and leaving the app do that too
 //   cameraOn()                whether it is on
 //   grab(most)                a photo as a canvas, at most `most` pixels on its longest side, or null while there is no picture.
 //                             Its `grid` is where the grid was: [x, y, width, height] in the photo's pixels
 //
-// While it is on, <body> has the class `live`, for which css/style.css gives the whole screen to the view and its buttons. A page of
-// 4 by 3 is photographed with the phone held sideways, and has a layout of its own for that: `wide`. The other shapes look the same
-// however the phone is held. When the screen turns, the picture's width and height swap, so they are looked up again each time.
+// While it is on, <body> has the class `live`, for which css/style.css gives the whole screen to the picture and puts the grid and the buttons
+// on it. A page of 4 by 3 is photographed with the phone held sideways: `wide`. When the screen turns, the picture's width and height swap, so
+// they are looked up again each time.
 
 const $ = id => document.getElementById(id);
 
@@ -20,29 +20,34 @@ const $ = id => document.getElementById(id);
 const PICTURE = { width: { ideal: 2560, max: 3840 }, height: { ideal: 1920 }, aspectRatio: { ideal: 4 / 3 }, resizeMode: 'none' };
 
 const POCKET_W = 67, POCKET_H = 92; // mm from one card to the next, as in recognize.js
-const EDGE = .02, MORE = .04;       // as parts of the view: free around the grid in it (also in style.css), and kept around it in a photo
-// The view never shows more than what fits in it from about 25 cm, where the picture's long side is 360 mm of the table. With the whole
-// picture, the phone would have to be 20 cm above a page of 3 by 3 to fill the grid, and 7 cm above a single card: too close to focus,
-// and in the way of the light. 25 cm is also about where our test photos were taken from, and it is the same for every shape.
+const MORE = .0625;                 // what a photo keeps around the grid on each side, as a part of the grid
+// A page fills the grid from about 25 cm at least, where the picture's long side is 360 mm of the table. For a page of 3 by 3 the whole picture
+// does that by itself on most phones, or even from 30 cm. For a single card, the phone would have to be 10 cm above it: too close to focus, and
+// in the way of the light. So the picture is enlarged for that.
 const LONG_SIDE = 360;
 
 let stream = null, starting = false, shape = [3, 3], page = [], zoom = 1, side = 0, locked = false, lit = false, back = null;
 export const cameraOn = () => !!stream;
 
-// How many times the picture has to be enlarged for that. W, H: its size in pixels, w, h: the page's in mm.
-export const enlarge = (W, H, w, h) => Math.max(1, Math.min(W / w, H / h) * (1 - 2 * EDGE) * LONG_SIDE / Math.max(W, H));
-// The part of a W by H picture that a photo keeps when it fills a w by h view, enlarged `zoom` times: what the view shows, and MORE of
-// it on each side where the camera has that. `k` is how many of the picture's pixels go into one of the view's.
-export function cut(W, H, w, h, zoom) {
-  const k = Math.min(W / w, H / h) / zoom, cw = Math.min(W, w * k * (1 + 2 * MORE)), ch = Math.min(H, h * k * (1 + 2 * MORE));
-  return { x: (W - cw) / 2, y: (H - ch) / 2, w: cw, h: ch, k };
+// How many times the picture has to be enlarged for that, after it has been made to cover the screen. W, H: its size in pixels, w, h: the
+// screen's, wide: how wide the grid is on it, and mm: how wide the page is.
+export const enlarge = (W, H, w, h, wide, mm) => Math.max(1, wide * LONG_SIDE / (mm * Math.max(W, H)) / Math.max(w / W, h / H));
+// The part of a W by H picture that a photo keeps when it covers a w by h screen, enlarged `zoom` times, with the grid at [x, y, width, height]
+// on it: what is in the grid, and MORE on each side where the camera has that. Its `grid` is where the grid is in that part.
+export function cut(W, H, w, h, [gx, gy, gw, gh], zoom) {
+  const k = Math.min(W / w, H / h) / zoom; // how many of the picture's pixels go into one of the screen's
+  const side = (at, size, screen, all) => { const from = all / 2 + (at - screen / 2) * k, more = size * k * MORE, a = Math.max(0, from - more), b = Math.min(all, from + size * k + more); return [a, b - a, from - a]; };
+  const [x, cw, left] = side(gx, gw, w, W), [y, ch, top] = side(gy, gh, h, H);
+  return { x, y, w: cw, h: ch, k, grid: [left, top, gw * k, gh * k] };
 }
 
 // ---------- the view ----------
 const wide = () => shape[0] > shape[1];
+// Where the grid is on the picture: [x, y, width, height] in the screen's pixels.
+const place = () => { const a = $('cam').getBoundingClientRect(), b = $('guide').getBoundingClientRect(); return [b.left - a.left, b.top - a.top, b.width, b.height]; };
 function fit() {
-  const { videoWidth: W, videoHeight: H } = $('video');
-  if (W) $('cam').style.setProperty('--zoom', zoom = enlarge(W, H, ...page));
+  const { videoWidth: W, videoHeight: H } = $('video'), { offsetWidth: w, offsetHeight: h } = $('cam'), wide = $('guide').offsetWidth;
+  if (W && wide) $('cam').style.setProperty('--zoom', zoom = enlarge(W, H, w, h, wide, page[0]));
 }
 function draw() {
   const [cols, rows] = side ? [shape[1], shape[0]] : shape, box = $('cam').style;
@@ -80,6 +85,17 @@ function lean({ accelerationIncludingGravity: g }) {
   if (now !== side) { side = now; draw(); }
 }
 
+// ---------- the whole screen ----------
+// Without the bars of the browser and of the phone, where that is possible: not on an iPhone. The phone's Back leaves it, and the camera with it.
+// Only then may a page in the browser turn the screen.
+let full = false;
+async function fill() {
+  try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); } catch { return; /* not on this phone, or the tap was too long ago */ }
+  if (!stream) return void document.exitFullscreen().catch(() => {});
+  full = true; locked = false; turnScreen();
+}
+const left = () => { if (full && !document.fullscreenElement) { full = false; if (stream) done(); } };
+
 // ---------- on and off ----------
 const end = s => s.getTracks().forEach(t => t.stop()), track = () => stream.getVideoTracks()[0];
 async function open() {
@@ -99,7 +115,8 @@ function show(on) {
   if ($('light') && !on) $('light').hidden = true;
   turnScreen();
 }
-export async function startCamera() {
+let closed = null, watch = null;
+export async function startCamera(whenClosed) {
   if (stream || starting) return;
   starting = $('camStart').disabled = true;
   try {
@@ -107,7 +124,8 @@ export async function startCamera() {
     const v = $('video');
     v.srcObject = stream; await v.play();
     if (document.hidden || !$('cam').offsetWidth) return stopCamera(); // the app or this tab was left meanwhile
-    v.onresize = fit; fit(); show(true); scrollTo(0, 0); $('shoot').focus({ preventScroll: true });
+    closed = whenClosed; show(true); scrollTo(0, 0); v.onresize = fit; watch = new ResizeObserver(fit); watch.observe($('cam')); watch.observe($('guide')); fit(); $('shoot').focus({ preventScroll: true });
+    document.addEventListener('fullscreenchange', left); if (document.documentElement.requestFullscreen) fill();
     if ($('camStop')) $('camStop').onclick = done;
     if ($('light')) { findLight(); setTimeout(findLight, 1000); } // some phones only know of their light a little later
     if (window.CloseWatcher) { back = new CloseWatcher(); back.onclose = done; } // the phone's Back
@@ -116,12 +134,15 @@ export async function startCamera() {
   } catch { stopCamera(); $('camText').textContent = 'The camera is not available. Allow camera access in your browser settings, or use From photos.'; } finally { starting = $('camStart').disabled = false; }
 }
 export function stopCamera() {
+  const was = stream;
   if (stream) end(stream);
-  stream = null; back?.destroy(); back = null;
+  stream = null; back?.destroy(); back = null; watch?.disconnect(); watch = null;
+  if (full) { full = false; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); }
   removeEventListener('devicemotion', lean); pull.x = pull.y = 0; if (side) { side = 0; draw(); }
   show(false);
+  if (was) closed?.();
 }
-const done = () => { stopCamera(); $('camStart').focus(); }, leave = () => { if (document.hidden && stream) stopCamera(); };
+const done = () => { stopCamera(); $('camStart').focus({ preventScroll: true }); }, leave = () => { if (document.hidden && stream) stopCamera(); };
 
 // ---------- the flashlight ----------
 // The phone's own light sits next to its lens, so the shadows it throws are out of sight, and it brightens the one of the phone.
@@ -137,13 +158,13 @@ async function light(on) {
 
 // ---------- a photo ----------
 export function grab(most = 2200) {
-  const v = $('video'), W = v.videoWidth, H = v.videoHeight, view = $('cam').getBoundingClientRect();
-  if (!stream || !W || !view.width) return null;
-  const { x, y, w, h, k } = cut(W, H, view.width, view.height, zoom), s = Math.min(1, most / Math.max(w, h)), upright = (a, b) => side ? [b, a] : [a, b];
-  const pw = Math.round(w * s), ph = Math.round(h * s), [width, height] = upright(pw, ph), photo = Object.assign(document.createElement('canvas'), { width, height }), c = photo.getContext('2d', { willReadFrequently: true });
+  const v = $('video'), W = v.videoWidth, H = v.videoHeight, view = $('cam').getBoundingClientRect(), on = place();
+  if (!stream || !W || !on[2]) return null;
+  const { x, y, w, h, grid } = cut(W, H, view.width, view.height, on, zoom), s = Math.min(1, most / Math.max(w, h));
+  const pw = Math.round(w * s), ph = Math.round(h * s), [width, height] = side ? [ph, pw] : [pw, ph], photo = Object.assign(document.createElement('canvas'), { width, height }), c = photo.getContext('2d', { willReadFrequently: true });
   c.translate(width / 2, height / 2); c.rotate(-side * Math.PI / 2); c.drawImage(v, x, y, w, h, -pw / 2, -ph / 2, pw, ph);
-  const inner = k * s * (1 - 2 * EDGE), [gw, gh] = upright(view.width * inner, view.height * inner);
-  photo.grid = [(width - gw) / 2, (height - gh) / 2, gw, gh];
+  const [gx, gy, gw, gh] = grid.map(n => n * s);
+  photo.grid = side > 0 ? [gy, pw - gx - gw, gh, gw] : side < 0 ? [ph - gy - gh, gx, gh, gw] : [gx, gy, gw, gh]; // turned along with the photo
   v.classList.remove('flash'); void v.offsetWidth; v.classList.add('flash');
   return photo;
 }

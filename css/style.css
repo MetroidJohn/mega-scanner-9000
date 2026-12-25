@@ -29,21 +29,25 @@ footer .tip { display:flex; flex-wrap:wrap; justify-content:center; align-items:
 .controls>button:first-child { justify-self:start; padding-inline:10px; }
 .shoot { width:72px; height:72px; border-radius:50%; background:var(--go); border:5px solid var(--bg); box-shadow:0 0 0 3px var(--go); padding:0; }
 .busy { color:var(--dim); font-size:14px; text-align:right; }
-/* Camera on: its view and the buttons get the whole screen, and the pages follow below. The view is as large as fits above the 142px of
-   the buttons. Only for a page of 4 by 3 (`wide`) it uses a phone held sideways, with the buttons next to it. --ratio is the page's
-   width by its height. */
-.live { --high:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)); } .live header,.live #shapeName { display:none; }
-.live #scan { max-width:none; padding:env(safe-area-inset-top) env(safe-area-inset-right) 24px env(safe-area-inset-left); }
-.live .cam { min-height:0; margin:auto; border-radius:0; aspect-ratio:var(--ratio); width:min(100%,(var(--high) - 142px)*var(--ratio)); }
-.turn { display:none; position:absolute; top:12px; margin:0; padding:6px 14px; border-radius:16px; background:#000b; font-size:15px; pointer-events:none; animation:fade 1s 6s forwards; } @keyframes fade { to { opacity:0; } }
-.live .shape,.live .controls { max-width:480px; margin:auto; padding:0 12px; } .live .shape { height:52px; padding-top:8px; } .live .controls { height:90px; grid-template:90px/minmax(0,1fr) auto minmax(0,1fr); } .live .scans { padding:0 12px; }
-.live .toast { bottom:auto; top:calc(12px + env(safe-area-inset-top)); } .live #light { padding-inline:10px; } .live #camStop,.live .busy { grid-area:1/3; justify-self:end; } .live .busy { align-self:end; white-space:nowrap; }
+/* Camera on: its picture fills the whole screen, and everything else floats on it. The grid gets the room that the buttons leave: --t, --r and --b
+   are theirs. --ratio is the page's width by its height. */
+.live { overflow:hidden; --t:calc(60px + env(safe-area-inset-top)); --r:0px; --b:calc(182px + env(safe-area-inset-bottom)); --w:calc(100vw - var(--r) - 12px); --h:calc(100dvh - var(--t) - var(--b)); } .live>:not(#scan,dialog,.toast),.live #shapeName,.live #pick,.live .scans { display:none; }
+.live .cam { position:fixed; inset:0; z-index:4; min-height:0; border-radius:0; } .live .cam::after { content:''; position:absolute; inset:auto 0 0; height:var(--b); background:linear-gradient(#0000,#000b 45%); pointer-events:none; }
+.live .guide { inset:var(--t) var(--r) var(--b) 0; margin:auto; width:min(var(--w),var(--h)*var(--ratio)); height:min(var(--w)/var(--ratio),var(--h)); box-shadow:0 0 0 200vmax #0005; }
+.live .shape,.live .controls,.live .last,.live .busy { position:fixed; z-index:5; margin:0; } .live .controls button:not(.shoot),.live .shape .filter,.live .last { background:#0b120fb8; } .live .shape button { background:none; } .live .shape .on { background:var(--text); }
+.live .controls { inset:auto 0 env(safe-area-inset-bottom); height:104px; padding:0 14px; grid-template:104px/minmax(0,1fr) auto minmax(0,1fr); } .live .shape { inset:auto 0 calc(106px + env(safe-area-inset-bottom)); width:270px; margin:auto; } .live .shape .filter { border-radius:10px; }
+.live #camStop { grid-area:1/1; justify-self:start; position:relative; } .live .shoot { grid-area:1/2; border-color:#0b120f; } .live #light { grid-area:1/3; justify-self:end; width:52px; height:52px; padding:0; border-radius:50%; } .live #light.on { background:var(--go); color:#1c1604; }
+/* How many pages were scanned since the camera was started */
+#camStop[data-n]::after { content:attr(data-n); position:absolute; top:-9px; right:-9px; min-width:22px; padding:0 5px; border-radius:11px; background:var(--ok); color:#0b120f; font:700 13px/22px system-ui,sans-serif; text-align:center; }
+.live .busy { inset:auto 0 calc(154px + env(safe-area-inset-bottom)); width:max-content; margin:auto; padding:2px 12px; border-radius:14px; background:#0b120fb8; color:var(--text); } .live .busy:empty { display:none; }
+.live .sound { top:calc(8px + env(safe-area-inset-top)); left:calc(8px + env(safe-area-inset-left)); } .live .last { top:calc(8px + env(safe-area-inset-top)); right:calc(8px + env(safe-area-inset-right)); width:auto; }
+.live .toast { bottom:auto; top:calc(62px + env(safe-area-inset-top)); }
+.turn { display:none; position:absolute; top:calc(var(--t,0px) + 10px); margin:0; padding:6px 14px; border-radius:16px; background:#000b; font-size:15px; pointer-events:none; animation:fade 1s 6s forwards; } @keyframes fade { to { opacity:0; } }
 @media (orientation:portrait) { .live.wide:not(.aside) .turn { display:block; } }
 @media (orientation:landscape) {
-  .live.wide #scan { display:grid; grid-template:auto 1fr auto/1fr minmax(238px,340px); }
-  .live.wide .cam { grid-row:1/3; width:min(100vw - 250px,var(--high)*var(--ratio)); }
-  .live.wide .shape,.live.wide .controls { margin:0; } .live.wide .controls { height:auto; grid-template:20px auto auto 20px/1fr auto; align-content:center; row-gap:10px; }
-  .live.wide #pick { grid-area:2/1; } .live.wide #camStop { grid-area:3/1; justify-self:start; } .live.wide .busy { grid-area:4/1; justify-self:start; } .live.wide .shoot { grid-area:1/2/5; } .live.wide .scans { grid-column:1/3; padding-top:12px; }
+  .live { --t:calc(8px + env(safe-area-inset-top)); --r:calc(262px + env(safe-area-inset-right)); --b:calc(8px + env(safe-area-inset-bottom)); } .live .cam::after { inset:0 0 0 auto; width:var(--r); height:auto; background:linear-gradient(90deg,#0000,#000b 45%); }
+  .live .controls { inset:auto env(safe-area-inset-right) env(safe-area-inset-bottom) auto; width:262px; height:min(70dvh,220px); grid-template:1fr/minmax(0,1fr) auto minmax(0,1fr); padding:0 10px; } .live .shape { inset:auto calc(6px + env(safe-area-inset-right)) calc(min(70dvh,220px) + env(safe-area-inset-bottom)) auto; width:250px; }
+  .live .busy { inset:auto calc(70px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) auto; } .live .last { max-width:248px; }
 }
 @media (orientation:landscape) and (max-height:500px) { header { position:static; } .set { flex:1 1 0; } }
 .scans { display:grid; gap:8px; }
@@ -93,7 +97,8 @@ details { margin-top:16px; border-top:1px solid var(--line); padding-top:4px; } 
 .filter [hidden] + button { border-radius:10px 0 0 10px; }
 /* A little folder, in the color of the text beside it */
 .fi { --i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M2 6a2 2 0 0 1 2-2h4.6a2 2 0 0 1 1.5.7L11.6 6.5H20a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z'/%3E%3C/svg%3E"); } .ti { --i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 2.5h6l1 2h4.5v2.2h-17V4.5H8zM5 8.5h14l-.9 11.2a2 2 0 0 1-2 1.8H7.9a2 2 0 0 1-2-1.8z'/%3E%3C/svg%3E"); }
-.fi,.ti { display:inline-flex; align-items:center; justify-content:center; gap:8px; } .fi::before,.ti::before { content:''; flex:none; width:20px; height:20px; background:currentColor; -webkit-mask:var(--i) center/contain no-repeat; mask:var(--i) center/contain no-repeat; }
+.bolt { --i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M13.5 2 4.5 13.5h6L9.5 22 19 10h-6.2z'/%3E%3C/svg%3E"); }
+.fi,.ti,.bolt { display:inline-flex; align-items:center; justify-content:center; gap:8px; } .fi::before,.ti::before,.bolt::before { content:''; flex:none; width:20px; height:20px; background:currentColor; -webkit-mask:var(--i) center/contain no-repeat; mask:var(--i) center/contain no-repeat; }
 .bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:10px 0 4px; } .bar b { order:1; flex:1 1 100%; margin-top:4px; font-size:22px; line-height:1.25; overflow-wrap:anywhere; } .bar button:first-child { margin-right:auto; } .bar button { flex:none; padding:8px 12px; }
 /* In the list of folders there is nothing to search, export or select, and in an open one nothing to export. */
 .shelf .exports,.shelf .rate,.shelf #filter,.shelf:not(.open) .search,.shelf:not(.open) .keys,.shelf:not(.open) #found { display:none; }
@@ -102,7 +107,7 @@ details { margin-top:16px; border-top:1px solid var(--line); padding-top:4px; } 
 .fan { display:flex; justify-content:center; height:92px; margin-bottom:8px; } .fan img { height:84px; aspect-ratio:63/88; border-radius:4.5%; margin:4px -11px 0; box-shadow:0 1px 5px #000a; } .fan img:first-child:not(:last-child) { transform:rotate(-8deg) translateY(4px); } .fan img:last-child:not(:first-child) { transform:rotate(8deg) translateY(4px); }
 .face { position:relative; display:block; } .mark { position:absolute; bottom:5px; left:5px; width:28px; height:28px; border:2px solid #fff; border-radius:8px; background:#0b120fd9; box-shadow:0 0 0 2px #0b120f,0 0 6px 2px #000a; } .tile.picked { border-color:var(--go); background:#e9b94926; } .picked .mark { border-color:var(--go); background:var(--go); } .picked .mark::after { content:'\2713'; display:block; color:#1c1604; font:700 19px/24px system-ui,sans-serif; text-align:center; }
 .picks { position:fixed; z-index:3; left:0; right:0; bottom:0; display:grid; gap:8px; padding:10px 12px calc(10px + env(safe-area-inset-bottom)); background:var(--panel); border-top:1px solid var(--line); box-shadow:0 -4px 16px #0008; } .picks div { display:flex; align-items:center; gap:8px; } .picks b { flex:1; min-width:0; } .picks button { flex:none; padding:8px 12px; white-space:nowrap; } .picks #pickInto { flex:1; } #pickOut:not([hidden]) + #pickInto::before { display:none; } .picking #toast { bottom:calc(134px + env(safe-area-inset-bottom)); } .picking { padding-bottom:128px; }
-.last { width:100%; margin:0 0 10px; border-color:var(--go); color:var(--go); font-weight:600; } .live .last { position:fixed; z-index:2; top:calc(8px + env(safe-area-inset-top)); right:calc(8px + env(safe-area-inset-right)); width:auto; margin:0; background:#0b120fd0; }
+.last { width:100%; margin:0 0 10px; border-color:var(--go); color:var(--go); font-weight:600; }
 .opt .tick { flex:none; width:26px; height:26px; margin-left:4px; border:2px solid var(--line); border-radius:8px; text-align:center; font:700 17px/22px system-ui,sans-serif; } .opt.in .tick { background:var(--go); border-color:var(--go); color:#1c1604; }
 .search { display:flex; gap:8px; margin-top:8px; } .search button { flex:none; width:44px; padding:0; font-weight:600; }
 .keys { display:flex; gap:6px; padding:8px 0 2px; overflow-x:auto; scrollbar-width:none; } .keys button { flex:none; min-height:38px; padding:6px 12px; font-size:14px; } #found:empty { display:none; }

@@ -4,20 +4,28 @@ import assert from 'node:assert/strict';
 import { enlarge, cut } from '../js/camera.js';
 
 const PAGE = { '3 x 3': [201, 276], '4 x 3': [268, 276], single: [67, 92] }, near = (a, b, by, what) => assert.ok(Math.abs(a - b) <= by, `${what}: ${a} is not ${b}`);
-// What a photo shows of the table, in mm, when the page fills the grid (96% of the view)
-const photo = (W, H, [w, h]) => { const zoom = enlarge(W, H, w, h), c = cut(W, H, 360, 360 * h / w, zoom), mm = c.k * 360 * .96 / w; return { ...c, zoom, mm, high: Math.max(W, H) / mm / 1.44 }; };
-
-test('the whole page is in the photo, and little else', () => {
-  for (const [W, H] of [[1920, 2560], [2560, 1920], [1440, 1920], [1440, 2560], [2560, 1440], [2160, 3840]]) for (const name in PAGE) {
-    const [w, h] = PAGE[name], c = photo(W, H, PAGE[name]), what = `${name}, ${W}x${H}`;
-    assert.ok(c.w >= w * c.mm && c.h >= h * c.mm, `${what}: page cut off`);
-    assert.ok(c.w <= w * c.mm / .96 * 1.081 && c.h <= h * c.mm / .96 * 1.081, `${what}: too much around it`);
-    assert.ok(c.x >= 0 && c.y >= 0 && c.x + c.w <= W + 1e-6 && c.y + c.h <= H + 1e-6, `${what}: outside the picture`);
-    near(c.x * 2 + c.w, W, 1e-6, what); near(c.y * 2 + c.h, H, 1e-6, what);
+const PHONES = [[390, 844], [360, 640], [412, 915], [844, 390], [640, 360]], PICTURES = [[1920, 2560], [1440, 1920], [1440, 2560], [2160, 3840]];
+// The grid on the screen, as css/style.css places it: in the room that the buttons leave
+function grid(w, h, [pw, ph]) {
+  const flat = w > h, top = flat ? 8 : 60, bottom = flat ? 8 : 182, right = flat ? 262 : 0, W = w - right - 12, H = h - top - bottom, gw = Math.min(W, H * pw / ph), gh = gw * ph / pw;
+  return [(w - right - gw) / 2, top + (H - gh) / 2, gw, gh];
+}
+function each(job) {
+  for (const [w, h] of PHONES) for (const p of PICTURES) for (const name in PAGE) {
+    const [W, H] = w > h ? [p[1], p[0]] : p, on = grid(w, h, PAGE[name]), zoom = enlarge(W, H, w, h, on[2], PAGE[name][0]), c = cut(W, H, w, h, on, zoom);
+    job({ W, H, w, h, on, zoom, c, name, high: 250 * PAGE[name][0] / c.grid[2] * Math.max(W, H) / 360, what: `${name}, ${W}x${H} on ${w}x${h}` });
   }
-});
-test('the phone stays about 25 cm above every shape, and never has to go lower', () => {
-  for (const [W, H] of [[1920, 2560], [2560, 1920]]) for (const name in PAGE) near(photo(W, H, PAGE[name]).high, 257, 10, `${name}, ${W}x${H}, mm above the page`);
-  assert.ok(photo(1920, 2560, PAGE.single).zoom > 3.7, 'a single card is enlarged');
-});
-test('a card gets as many pixels in every shape', () => { for (const name in PAGE) near(photo(1920, 2560, PAGE[name]).mm * 63, 440, 10, name); });
+}
+test('a photo is what is in the grid, and a little around it', () => each(({ W, H, w, h, on, zoom, c, what }) => {
+  const [x, y, gw, gh] = c.grid, k = Math.min(W / w, H / h) / zoom; near(gw, on[2] * k, 1e-6, what); near(gh, on[3] * k, 1e-6, what);
+  assert.ok(c.x >= 0 && c.y >= 0 && c.x + c.w <= W + 1e-6 && c.y + c.h <= H + 1e-6, `${what}: outside the picture`);
+  assert.ok(x >= 0 && y >= 0 && x + gw <= c.w + 1e-6 && y + gh <= c.h + 1e-6, `${what}: page cut off`);
+  // The same margin on every side, or less where the picture ends
+  for (const [free, size, edge] of [[x, gw, c.x < 1e-6], [c.w - x - gw, gw, c.x + c.w > W - 1e-6], [y, gh, c.y < 1e-6], [c.h - y - gh, gh, c.y + c.h > H - 1e-6]]) edge ? assert.ok(free <= size * .0625 + 1e-6, what) : near(free, size * .0625, 1e-6, what);
+  // Where the grid is on the screen, it is in the picture
+  near(c.x + x + gw / 2, W / 2 + (on[0] + on[2] / 2 - w / 2) * k, 1e-6, what); near(c.y + y + gh / 2, H / 2 + (on[1] + on[3] / 2 - h / 2) * k, 1e-6, what);
+}));
+test('no page needs the phone closer than 25 cm, and a page of 3 by 3 on an upright phone no farther than 34', () => each(({ high, name, w, h, zoom, what }) => {
+  assert.ok(high > 249.9, `${what}: ${high} mm`); if (name === '3 x 3' && h > w) assert.ok(high < 340, `${what}: ${high} mm`);
+  if (name === 'single') { near(high, 250, .1, what); assert.ok(zoom > 1.2, `${what}: a single card is enlarged`); }
+}));
