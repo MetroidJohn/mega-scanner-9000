@@ -7,7 +7,7 @@ import { collectionPage } from './page.js';
 import { saveBackup, readBackup, restore, moved as refit, summary, many, lacking } from './backup.js';
 import { ANY, choosePrints, samePage, likest, seenThrough, setsOn, addCard } from './anyset.js';
 import { librarySize, haveLibrary, fetchLibrary } from './catalog.js';
-import { shows, quality, merge, doubt, missing, front, BASIC } from './pages.js';
+import { shows, quality, merge, doubt, front, BASIC } from './pages.js';
 import { relight, poor } from './light.js';
 import { SHOPS, FACE_TO_FACE, LINKS, delivered, readShop, bySet, indexSets, matchShop, deckTitle } from './boxshops.js';
 import { apply, slotCentre, CARD_W, CARD_H } from './recognize.js';
@@ -1344,25 +1344,17 @@ const exportPage = () => busily($('page'), async say => {
   // Where the official picture stands in for a photo, it is fetched at once if scripts are off. So large ones only for a few.
   const without = [...cards.values()].filter(c => !c.photo);
   for (const c of cards.values()) if (c.photo || without.length <= 40) c.official &&= c.official.replace('/small/', '/normal/');
-  // The cards you are still looking for, so that friends can offer them
-  const shots = await db.all('scans'), wants = library.sets.filter(s => !s.part && shots.some(o => o.set === s.code)).map(s => { // sets you scan page by page
-    const g = read('grid:' + s.code) || LAYOUTS[0];
-    return { name: s.name, cards: missing(s.cards, total, shots.filter(o => o.set === s.code), g[0] * g[1]).map(p => {
-      const c = s.cards[p]; return { num: c.num, name: front(c), each: price(c), official: c.img.replace('/small/', '/normal/'), other: s.cards.find(o => front(o) === front(c) && total(o))?.num };
-    }) };
-  }).filter(s => s.cards.length), lack = wants.reduce((t, s) => t + s.cards.length, 0);
   let address = null;
-  const draw = (prices, list) => {
-    const page = collectionPage({ sets, wants: list ? wants : [], date: day(Date.now()), note: worth, money, prices }), file = new File([page], `My Magic collection ${today()}.html`, { type: 'text/html' });
+  const draw = prices => {
+    const page = collectionPage({ sets, date: day(Date.now()), note: worth, money, prices }), file = new File([page], `My Magic collection ${today()}.html`, { type: 'text/html' });
     const send = { files: [file], title: 'My Magic collection' }, save = () => { download(file, file.name); toast('Saving the page to Downloads.'); };
     URL.revokeObjectURL(address); address = URL.createObjectURL(page);
     show('Your collection page', null, el('p', { className: 'note', textContent: `This is what friends will see. It opens in any browser, without this app or an account.${without.length ? ` ${without.length} of your cards ${without.length === 1 ? 'shows' : 'show'} the official picture, because there is no photo yet or it came out too dark or too bright. To fix that, scan the page again in good light: the best photo of each card is kept.` : ''}` }), leftOut(),
-      lack ? el('p', { className: 'note', textContent: list ? `At the end it lists the ${many(lack, 'card')} missing from the pages you scanned, so that friends can offer them.` : 'The cards you are missing are not on it.' }) : null,
       el('iframe', { src: address, title: 'Your collection page', className: 'preview', sandbox: 'allow-scripts' }),
       el('div', { className: 'row' }, navigator.canShare?.(send) ? el('button', { className: 'primary', textContent: 'Send to friends', onclick: () => navigator.share(send).catch(e => { if (e.name !== 'AbortError') save(); }) }) : null, el('button', { textContent: `Save (${(file.size / 1048576).toFixed(1)} MB)`, onclick: save })),
-      el('div', { className: 'row fit' }, rate ? el('button', { textContent: prices ? 'Hide prices' : 'Show prices', onclick: () => draw(!prices, list) }) : null, lack ? el('button', { textContent: list ? 'Hide missing cards' : 'Show missing cards', onclick: () => draw(prices, !list) }) : null));
+      rate ? el('div', { className: 'row fit' }, el('button', { textContent: prices ? 'Hide prices' : 'Show prices', onclick: () => draw(!prices) })) : null);
   };
-  draw(true, true);
+  draw(true);
   dlg.addEventListener('close', () => URL.revokeObjectURL(address), { once: true });
 });
 async function exportCsv() {
