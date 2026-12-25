@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: Only these shops, by their short names in js/cardshops.js, like taps,house
+        description: Only these shops, by their short names in js/cardshops.js, like house,ea
         default: ''
   push:
     branches: [main]

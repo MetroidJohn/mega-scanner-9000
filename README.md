@@ -22,7 +22,7 @@ Selected cards can also be removed, for example because you traded them away. Al
 
 If your binder is sorted by number, you can also open its set. Then the app shows which cards are missing, and where to get them.
 
-Open any card, and below its graph you see which of twelve Canadian shops have that very printing in stock, live, the cheapest with shipping to Ontario first. The tab Shop Search does the same for any card by its name, and finds the cheapest booster boxes and Commander decks.
+Open any card, and below its graph you see which of eleven Canadian shops have that very printing in stock, live, the cheapest with shipping to Ontario first. The tab Shop Search does the same for any card by its name, and finds the cheapest booster boxes and Commander decks.
 
 Hold the phone flat above the page. Tilt it slightly if there is glare, and turn on the flashlight if the phone's shadow falls on the page. For "Auto", 25 to 40 cm above the cards is best, not tilted by more than about 30 degrees. Cards that are half covered or cut off by the edge of the screen are captured as soon as they lie free.
 

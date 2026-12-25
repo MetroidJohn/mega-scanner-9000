@@ -18,7 +18,6 @@ import { slug } from './facetoface.js';
 const LETTER = 3.5, PARCEL = 15, letter = { about: LETTER }, parcel = { about: PARCEL };
 export const CARD_SHOPS = [
   { id: 'f2f', name: 'Face to Face', city: 'Toronto, Montreal', site: 'https://facetofacegames.com', ship: [[200, letter]] },
-  { id: 'taps', name: 'Taps Games', city: 'Alberta', site: 'https://tapsgames.com', ship: [[35, letter], [75, parcel]] },
   { id: 'pioche', name: 'La Pioche', city: 'Québec City', site: 'https://boutiquelapioche.com', ship: [[150, 16.99]] },
   { id: 'coin', name: 'Le Coin du Jeu', city: 'Quebec', site: 'https://www.lecoindujeu.ca', ship: [[100, 3], [150, 12]] },
   { id: 'house', name: 'House of Cards', city: 'Abbotsford, BC', site: 'https://houseofcards.ca', ship: [[Infinity, letter]] },
@@ -36,12 +35,12 @@ export function shipped(shop, price) {
   return { total: Math.round((price + (fee.about ?? fee)) * 100) / 100, about: fee.about != null, free: fee === 0 };
 }
 // More shops with single cards that are only linked, besides those of Box Search (LINKS in boxshops.js): their terms do not allow automated reading, or
-// they have no pages that could be read. By region, as [name, city, the address of a search].
+// they have no pages that could be read, or, like Taps Games, their list of pages cannot be read from GitHub, where tools/find_cards.mjs runs. By region, as [name, city, the address of a search].
 export const CARD_LINKS = {
   Ontario: [['Black Rose Hobbies', 'Toronto', 'https://blackrosehobbies.com/search?q='], ['Dark Fox TCG', 'Hamilton (singles over $20 ship free)', 'https://www.darkfoxtcg.com/search?q='], ['Event Horizon Hobbies', 'Midland', 'https://www.eventhorizonhobbies.com/search?q='],
     ['L.A. Mood', 'London', 'https://lamoodcomics.ca/search?q='], ['MTG North', 'Goderich', 'https://www.mtgnorth.ca/products/search?q='], ['Red Dragon', 'Ottawa', 'https://red-dragon.ca/search?q='], ['The Mana Lounge', 'London', 'https://www.manalounge.ca/search?q=']],
   Québec: [['Cartes Leo', 'Lachute (singles over $30 ship free)', 'https://cartesleo.ca/search?q='], ['Jeux 3 Dragons', 'Sainte-Thérèse', 'https://www.3dragons.ca/search?q='], ['Kingdom of the Titans', 'Chicoutimi (singles over $25 ship free)', 'https://kingdomtitans.cards/search?q=']],
-  'The rest of Canada': [['HFX Games', 'Dartmouth', 'https://hfxgames.com/search?q='], ['The Comic Hunter', 'Moncton', 'https://www.comichunter.net/products/search?q='], ['TKO Toy Co', '', 'https://tkotoyco.com/search?q=']],
+  'The rest of Canada': [['HFX Games', 'Dartmouth', 'https://hfxgames.com/search?q='], ['Taps Games', 'Alberta (over $75 ships free)', 'https://tapsgames.com/search?q='], ['The Comic Hunter', 'Moncton', 'https://www.comichunter.net/products/search?q='], ['TKO Toy Co', '', 'https://tkotoyco.com/search?q=']],
 };
 const HOME = 'https://raw.githubusercontent.com/MetroidJohn/mega-scanner-9000/cards/';
 
