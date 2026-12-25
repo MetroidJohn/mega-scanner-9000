@@ -17,6 +17,9 @@ async function fetchOk(url, retries = 3, limit = 2e4, more = {}) {
   }
 }
 
+// The page about this very printing on Scryfall, for people to read. Only printings in these languages have theirs in the address.
+export const webPage = (code, c) => `https://scryfall.com/card/${code}/${encodeURIComponent(c.num)}${/^(es|fr|de|it|pt|ja|ko|ru|zhs|zht)$/.test(c.lang) ? `/${c.lang}` : ''}`;
+
 export async function listSets() {
   const { data } = await (await fetchOk(`${API}/sets`)).json();
   return data.filter(s => s.card_count && !s.digital).map(s => ({ code: s.code, name: s.name, date: s.released_at || '', count: s.card_count }));

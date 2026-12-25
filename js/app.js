@@ -1,6 +1,6 @@
 import * as db from './store.js';
 import { settings } from './store.js';
-import { listSets, downloadSet, fetchPrices, fetchCardPrices, fetchPrint, fetchRate, fetchLowest, fetchBoxes, fetchLists, goodLists } from './scryfall.js';
+import { listSets, downloadSet, fetchPrices, fetchCardPrices, fetchPrint, fetchRate, fetchLowest, fetchBoxes, fetchLists, goodLists, webPage } from './scryfall.js';
 import { lookUp, lookUpBox, lookUpDeck, boxName, searchUrl, slug } from './facetoface.js';
 import { collectionSheet } from './xlsx.js';
 import { collectionPage } from './page.js';
@@ -527,11 +527,11 @@ async function fix(s, i) {
     const have = total(need), why = x.status === 'behind' ? `Pocket ${i + 1} is empty. ${num(x.behind)} from a later page shows through.` : `Pocket ${i + 1} is empty.`;
     return show(`Missing: #${need.num} ${need.name}`, () => review(s),
       el('div', { className: 'pair' }, el('div', { style: 'flex:none;width:38%', className: 'tile' }, pic(need)), el('div', {}, el('p', { className: 'note', textContent: why }), have ? el('p', { textContent: `You already have ${have} of this card.` }) : null, el('button', { textContent: 'I have it now', onclick: () => choose(x.expected, false) }))),
-      tcgplayer(need), store(need), games401(need),
+      ...elsewhereOn(need),
       el('details', {}, el('summary', { textContent: 'Not empty? Choose the card in this pocket' }), el('div', { className: 'pair' }, crop(i)), list, el('div', { className: 'row' }, search)));
   }
   show(`Pocket ${i + 1}`, () => review(s), el('div', { className: 'pair' }, crop(i), el('div', {}, el('button', { textContent: 'Empty pocket', onclick: () => choose(null) }), x.status === 'sure' ? counts(set.cards[x.card], () => fix(s, i)) : null)),
-    ...(x.status === 'sure' ? [tcgplayer(set.cards[x.card]), store(set.cards[x.card]), games401(set.cards[x.card])] : []),
+    ...(x.status === 'sure' ? elsewhereOn(set.cards[x.card]) : []),
     el('p', { className: 'note', textContent: 'Which card is in this pocket?' }), list, el('div', { className: 'row' }, search));
 }
 
@@ -559,7 +559,7 @@ async function fixAny(s, i) {
   search.oninput = async () => { const q = search.value.trim(), n = ++typed; if (!q) return suggest(); const l = await ask({ find: q }).catch(() => []); if (n === typed) list.replaceChildren(...(l.length ? l.map(option) : [el('p', { className: 'note', textContent: 'No card with that name.' })])); };
   const behind = x.status === 'behind' && cardAt(x.behind);
   show(pockets(s) === 1 ? 'Single card' : `Pocket ${i + 1}`, () => review(s), el('div', { className: 'pair' }, crop(i), el('div', {}, el('button', { textContent: 'Empty pocket', onclick: () => choose(null) }), sure ? counts(c, () => fixAny(s, i)) : null)),
-    behind ? el('p', { className: 'note', textContent: `${front(behind)} is in the same pocket of the page you scanned next, so this pocket counts as empty. If you have a second one here, tap it below.` }) : null, list, el('div', { className: 'row' }, search), ...(sure ? [tcgplayer(c), store(c), games401(c)] : []));
+    behind ? el('p', { className: 'note', textContent: `${front(behind)} is in the same pocket of the page you scanned next, so this pocket counts as empty. If you have a second one here, tap it below.` }) : null, list, el('div', { className: 'row' }, search), ...(sure ? elsewhereOn(c) : []));
 }
 
 function counts(c, again, whole = false) {
@@ -585,6 +585,8 @@ function markCheapest(root, foil) {
   all.forEach(e => e.classList.toggle('best', all.length > 1 && cents(e) === min));
 }
 const buyLine = (c, shop) => el('span', { className: 'buy', textContent: `${total(c) ? 'View' : 'Buy'} at ${shop}` });
+// What a card has on other sites: its page on Scryfall, with rulings, legality and all other printings, and the shops.
+const elsewhereOn = c => [el('a', { className: 'away', href: webPage(c.set || homeOf(c).code, c), target: '_blank', rel: 'noopener', textContent: 'Open on Scryfall' }), tcgplayer(c), store(c), games401(c)];
 function tcgplayer(c) {
   const [n, f, id] = usdOf(c);
   const both = v => `${rate ? `${money(cad(v))} ` : ''}(US$${v.toFixed(2)})`, low = lowest?.usd[id] || library?.low[id] || [];
@@ -856,7 +858,7 @@ function openCard(c, place) {
   const o = owned.get(c.id);
   show(`#${c.num} ${c.name}`, null, everything || place ? el('p', { className: 'note', textContent: [everything && homeOf(c).name, place?.text].filter(Boolean).join('. ') }) : null,
     ...(place?.s ? [el('div', { className: 'pair both' }, photo(place, c), el('div', { className: 'tile' }, pic(c), el('b', { textContent: 'Official picture' }))), counts(c, () => openCard(c, place), true)] : [el('div', { className: 'pair' }, el('div', { style: 'flex:none;width:38%', className: 'tile' }, pic(c)), counts(c, () => openCard(c, place), true))]),
-    o && !place?.s ? el('p', { className: 'note', textContent: `No photo of yours yet. Scan ${place ? 'this page again' : 'the page it is on'} to see it here.` }) : null, tcgplayer(c), store(c), games401(c));
+    o && !place?.s ? el('p', { className: 'note', textContent: `No photo of yours yet. Scan ${place ? 'this page again' : 'the page it is on'} to see it here.` }) : null, ...elsewhereOn(c));
 }
 function tile(c, place) {
   const o = owned.get(c.id), from = homeOf(c), pick = e => { e.preventDefault(); e.currentTarget.classList.toggle('picked', choose(c)); };
