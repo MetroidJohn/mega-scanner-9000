@@ -232,4 +232,12 @@ export function whichPrint(photo, H_, slot, candidates, { cols = 3, pose } = {})
   const d = decide(m);
   return { best: d.best, sure: isSure(d), lead: d.lead, part: d.part };
 }
+// Official picture `a` with the bottom left corner of `b`, where The List has its symbol: the two may be different scans, and nothing else counts. null
+// if they do not lie on each other.
+export function withCorner(a, b) {
+  if (a.width !== b.width || a.height !== b.height) return null;
+  const data = a.data.slice(), wide = Math.round(a.width * .13) * 4;
+  for (let p = Math.round(a.height * .9) * a.width * 4; p < data.length; p += a.width * 4) data.set(b.data.subarray(p, p + wide), p);
+  return { data, width: a.width, height: a.height };
+}
 export const FRAME = [W, H];

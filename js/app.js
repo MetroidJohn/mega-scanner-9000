@@ -5,7 +5,7 @@ import { lookUpBox, lookUpDeck, boxName, slug } from './facetoface.js';
 import { collectionSheet } from './xlsx.js';
 import { collectionPage } from './page.js';
 import { saveBackup, readBackup, restore, moved as refit, summary, many, lacking } from './backup.js';
-import { ANY, choosePrints, samePage, likest, seenThrough, setsOn, addCard } from './anyset.js';
+import { ANY, choosePrints, samePage, likest, seenThrough, setsOn, addCard, twinOnList } from './anyset.js';
 import { librarySize, haveLibrary, fetchLibrary } from './catalog.js';
 import { shows, quality, merge, doubt, missing, front, BASIC } from './pages.js';
 import { relight, poor } from './light.js';
@@ -246,7 +246,7 @@ function named(found, home, know) {
   const name = c => { guests.set(c.id, c); know.set(c.id, c); return c.id; };
   return found.map((x, i) => {
     const b = best[i], first = b && name(b.card), rest = (x.candidates || []).map(c => [pick([{ status: 'check', prints: c.prints }])[0], c.score]).filter(([p]) => p).map(([p, score]) => ({ card: name(p.card), score }));
-    return { status: b ? x.status : 'empty', card: b && x.status !== 'empty' ? first : null, behind: null, expected: null, score: x.score, margin: x.margin, pose: x.pose, contrast: x.contrast && Math.round(x.contrast * 100) / 100, clear: x.clear && Math.round(x.clear * 1000) / 1000, ...(b?.others ? { others: b.others, among: b.among } : {}),
+    return { status: b ? x.status : 'empty', card: b && x.status !== 'empty' ? first : null, behind: null, expected: null, score: x.score, margin: x.margin, pose: x.pose, contrast: x.contrast && Math.round(x.contrast * 100) / 100, clear: x.clear && Math.round(x.clear * 1000) / 1000, ...(b?.others ? { others: b.others, among: b.among } : {}), ...(b?.list ? { list: b.list } : {}),
       candidates: b ? [{ card: first, score: x.score }, ...rest.filter(c => c.card !== first)].slice(0, 6) : rest };
   });
 }
@@ -272,7 +272,7 @@ async function file(r, photo, grid, home, into) {
     fillIn(r, home, know);
     if (s.start == null && !s.slots.some(x => x.status === 'sure')) return toast(`No cards from ${set.name} found. Get every pocket in frame, check the set and the page shape, and try again.`);
   }
-  const doubtful = s.slots.flatMap((x, i) => { const { among } = x; delete x.among; return among && x.status === 'sure' ? [[i, among]] : []; });
+  const doubtful = s.slots.flatMap((x, i) => { const { among, list } = x; delete x.among; delete x.list; return (among || list) && x.status === 'sure' ? [[i, { among, list }]] : []; });
   if (know.size) s.cards = cardsOn(s.slots, know);
   await (into ? keep(s) : lay(s));
   const card = mixed(s) && single(s) && s.slots[0].status === 'sure' && cardAt(s.slots[0].card);
@@ -368,22 +368,28 @@ const buzz = s => navigator.vibrate?.(s.slots.some(x => x.status === 'check') ? 
 // The pocket is corrected to the one that fits best; if that is not clear, it still says that it could be of another set. Without
 // internet, it stays as it is, and you can choose.
 // `view`: the photo of the card alone, for one of the auto scanner's.
+// If the card also came out in The List, only the symbol in the corner tells the two apart, so that is looked at after the set is known.
+const SYMBOL = 1; // how clearly it has to be there: among 650 photos of cards that do not have it, none came near this
 async function tellSets(s, doubtful, view = null) {
-  const open = doubtful.map(([i, among]) => [s.slots[i], among, i]).filter(([x]) => x?.others && !x.byHand);
-  if (!open.length || navigator.connection?.saveData) return;
+  if (navigator.connection?.saveData) return;
+  const open = doubtful.map(([i, hints]) => ({ i, x: s.slots[i], ...hints })).filter(({ x }) => x), still = x => x.status === 'sure' && !x.byHand;
+  await tellApart(s, open.filter(({ x, among }) => among && still(x) && x.others).map(({ i, x, among }) => ({ i, x, cards: among })), view);
+  await tellApart(s, open.flatMap(({ i, x, list }) => { const c = list && still(x) && cardAt(x.card), twin = c && twinOnList(c, list); return twin ? [{ i, x, cards: [c, twin], corner: true }] : []; }), view);
+}
+async function tellApart(s, open, view) {
   const picture = async c => { const r = await fetch(c.img.replace('/small/', '/normal/')); if (!r.ok) throw new Error(r.status); return r.blob(); };
-  const pockets = (await Promise.all(open.map(async ([x, among, i]) => ({ x, among, slot: view ? 0 : i, pose: x.pose, was: x.card, pictures: await Promise.all(among.map(picture)).catch(() => null) })))).filter(p => p.pictures);
+  const pockets = (await Promise.all(open.map(async o => ({ ...o, slot: view ? 0 : o.i, pose: o.x.pose, was: o.x.card, pictures: await Promise.all(o.cards.map(picture)).catch(() => null) })))).filter(p => p.pictures);
   if (!pockets.length) return;
-  const best = await ask({ tell: { ...(view || { photo: s.photo, map: s.map, cols: gridOf(s)[0] }), pockets: pockets.map(({ slot, pose, pictures }) => ({ slot, pose, pictures })) } });
+  const answers = await ask({ tell: { ...(view || { photo: s.photo, map: s.map, cols: gridOf(s)[0] }), pockets: pockets.map(({ slot, pose, pictures, corner }) => ({ slot, pose, pictures, corner })) } });
   await inTurn(async () => {
     if (!alive(s)) return;
     const own = mixed(s) && !s.known && !s.out ? await ownPage(s) : null;
     await together(async () => {
-      for (const [n, { x, slot, among, was }] of pockets.entries()) {
-        const c = among[best[n].best];
+      for (const [n, { x, slot, cards, corner, was }] of pockets.entries()) {
+        const { best, sure, lead } = answers[n], c = cards[best];
         if (!c || x.status !== 'sure' || x.byHand || x.card !== was || !s.slots.includes(x)) continue; // not clear, or changed meanwhile
-        if (best[n].sure) delete x.others;
-        if (c.id === was) continue;
+        if (sure && !corner) delete x.others;
+        if (c.id === was || corner && lead < SYMBOL) continue;
         guests.set(c.id, c); s.cards = [...(s.cards || []).filter(o => o.id !== c.id), c];
         await mark(s, x, c.id, mixed(s) && !s.known, twinOf(own, slot, c.id));
         x.candidates = x.candidates.map(k => k.card === was ? { ...k, card: c.id } : k);
@@ -504,7 +510,7 @@ function stopTable() {
 // camera watches, and the rest when it is off.
 async function tellNext(t) {
   if (t.telling || !t.later.length) return; t.telling = true;
-  do { const { page, slot, among, view } = t.later.shift(), i = page.slots.indexOf(slot); if (i >= 0) await tellSets(page, [[i, among]], view).catch(() => {}); } while (t.later.length && table !== t);
+  do { const { page, slot, hints, view } = t.later.shift(), i = page.slots.indexOf(slot); if (i >= 0) await tellSets(page, [[i, hints]], view).catch(() => {}); } while (t.later.length && table !== t);
   t.telling = false;
 }
 // One card alone, as it is kept: straight, and without its surroundings.
@@ -518,7 +524,7 @@ const capture = (t, { key, result, photo, map }, sure, into = collect) => inTurn
   const x = result ? named([...t.told, result], home, know).at(-1) : { status: 'check', card: null, behind: null, expected: null, candidates: [] };
   if (sure && x.status !== 'sure') return; if (!sure) x.status = 'check'; // one good look is not enough for auto.js
   if (sure) t.told = [...t.told, result].slice(-40);
-  const shot = await cutOut({ photo, map }, x.pose), { among } = x; delete x.among;
+  const shot = await cutOut({ photo, map }, x.pose), { among, list } = x; delete x.among; delete x.list;
   Object.assign(x, { shot, shotScore: Math.max(.5, x.score || 0), seen: sure || null });
   let page = old?.page || t.page; const c = sure && cardAt(x.card);
   await together(async () => {
@@ -532,7 +538,7 @@ const capture = (t, { key, result, photo, map }, sure, into = collect) => inTurn
     page.cards = [...page.cards.filter(c => !ids.has(c.id)), ...now];
     if (sure) await mark(page, slot, x.card, true);
     await put('scans', page); t.slots.set(key, { page, slot });
-    if (among) t.later.push({ page, slot, among, view: { photo, map, cols: 1 } });
+    if (among || list) t.later.push({ page, slot, hints: { among, list }, view: { photo, map, cols: 1 } });
   });
   last = [page]; fresh.add(page.id); drawScans();
   if (table === t) { t.view.add(key, shot, sure, () => { const s = t.slots.get(key); if (s && alive(s.page)) fix(s.page, s.page.slots.indexOf(s.slot)); }); if (sure) { shots++; signal.capture(x); } }

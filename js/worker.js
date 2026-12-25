@@ -5,7 +5,7 @@ import { readFinder } from './single.js';
 import { readPage } from './anypage.js';
 import { openLibrary, searchPage, printsOf, byName } from './search.js';
 import { libraryFile } from './catalog.js';
-import { whichPrint } from './which.js';
+import { whichPrint, withCorner } from './which.js';
 import { lookUp } from './onecard.js';
 let index = null, code = null, lib = null, kinds = null; // kinds: what pockets.js knows of what cards look like
 
@@ -50,12 +50,15 @@ function one({ pixels, width, height, corners, hint }) {
 }
 
 // Which of several printings with the same picture is in a pocket? photo: the sharp one that is kept. map: onto its copy of 1280 pixels.
-// pockets: [{ slot, pose, pictures: official pictures of the printings }]. Returns for each { best, sure }: the number of the likeliest, or -1 if
-// nothing speaks for any.
+// pockets: [{ slot, pose, pictures: official pictures of the printings, corner: only the corner with the symbol of The List counts }]. Returns for each
+// { best, sure, lead }: the number of the likeliest, or -1 if nothing speaks for any, and how far it is ahead.
 const pixels = async blob => { const b = await createImageBitmap(blob), g = new OffscreenCanvas(b.width, b.height).getContext('2d', { willReadFrequently: true }); g.drawImage(b, 0, 0); return g.getImageData(0, 0, b.width, b.height); };
 async function tell({ photo, map, cols, pockets }) {
   const img = await pixels(photo), k = Math.max(1, Math.max(img.width, img.height) / 1280), H = map.map((v, i) => i < 6 ? v * k : v), out = [];
-  for (const { slot, pose, pictures } of pockets) { const { best, sure, lead } = whichPrint(img, H, slot, await Promise.all(pictures.map(pixels)), { cols, pose }); out.push({ best: lead > 0 ? best : -1, sure }); }
+  for (const { slot, pose, pictures, corner } of pockets) {
+    const all = await Promise.all(pictures.map(pixels)); if (corner) all[1] = withCorner(all[0], all[1]);
+    const { best, sure, lead } = all.every(Boolean) ? whichPrint(img, H, slot, all, { cols, pose }) : { best: -1, sure: false, lead: 0 }; out.push({ best: lead > 0 ? best : -1, sure, lead });
+  }
   return out;
 }
 

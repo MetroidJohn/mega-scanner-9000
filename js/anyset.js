@@ -13,8 +13,8 @@ export const ANY = 'any';
 // show either: then the card that belongs in the pocket, if that is known, else the regular one.
 // pockets: [{ status, prints, expected }], where `prints` are the printings that look like this, likeliest first, or none, and `expected`
 // is the id of the card that belongs there.
-// Returns for each pocket null or { card, others, among }: `others` says how many more sets it could just as well be from, and `among`
-// has one card of each of them, for which.js to tell them apart by the set symbol.
+// Returns for each pocket null or { card, others, among, list }: `others` says how many more sets it could just as well be from, and `among`
+// has one card of each of them, for which.js to tell them apart by the set symbol. `list`: if there are any, those of The List that look like this.
 export function choosePrints(pockets, { home = null, mine = new Set() } = {}) {
   const usual = pockets.map(x => { const p = x?.prints || [], n = p.filter(c => c.normal); return n.length ? n : p; });
   const setsOf = l => new Set(l.map(c => c.set)), votes = new Map(), regular = c => (c.finishes || ['nonfoil']).includes('nonfoil') ? 0 : 1;
@@ -22,14 +22,16 @@ export function choosePrints(pockets, { home = null, mine = new Set() } = {}) {
   usual.forEach((l, i) => { const s = setsOf(l); if (s.size === 1 && pockets[i].status === 'sure') votes.set(l[0].set, (votes.get(l[0].set) || 0) + 1); });
   return usual.map((l, i) => {
     if (!l.length) return null;
-    const { prints: all, expected } = pockets[i], own = home && from(all, home, expected);
-    if (own) return { card: own, others: 0 };
+    const { prints: all, expected } = pockets[i], own = home && from(all, home, expected), copies = all.filter(c => c.set === 'plst'), list = copies.length ? { list: copies } : {};
+    if (own) return { card: own, others: 0, ...list };
     const near = [...setsOf(all)].filter(s => votes.get(s) >= 2).sort((a, b) => votes.get(b) - votes.get(a))[0];
-    if (near) return { card: from(all, near, expected), others: 0 };
+    if (near) return { card: from(all, near, expected), others: 0, ...list };
     const had = [...setsOf(l)].filter(s => mine.has(s)), card = from(l, had[0] || l[0].set, expected);
-    const sets = [...setsOf(l)]; return { card, others: sets.length - 1, ...(sets.length > 1 ? { among: [card, ...sets.filter(s => s !== card.set).map(s => from(l, s))].slice(0, 8) } : {}) };
+    const sets = [...setsOf(l)]; return { card, others: sets.length - 1, ...(sets.length > 1 ? { among: [card, ...sets.filter(s => s !== card.set).map(s => from(l, s))].slice(0, 8) } : {}), ...list };
   });
 }
+// The List reprints cards just as they were, with one small white symbol added in the bottom left corner. Its numbers say which card it is: IKO-61.
+export const twinOnList = (card, list) => list?.find(c => c.num === `${card.set.toUpperCase()}-${card.num}`) || null;
 
 // Is this the same page, scanned again? Without an order to go by, it is if the same cards are in the same pockets. Only names count,
 // because you may have chosen another set for a card, and what the app read counts as well as what you made of it. A pocket that one of

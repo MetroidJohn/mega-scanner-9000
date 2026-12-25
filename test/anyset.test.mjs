@@ -1,7 +1,7 @@
 // node --test test/anyset.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { choosePrints, samePage, likest, seenThrough, setsOn, addCard } from '../js/anyset.js';
+import { choosePrints, samePage, likest, seenThrough, setsOn, addCard, twinOnList } from '../js/anyset.js'; import { withCorner } from '../js/which.js';
 
 const print = (set, num, more = {}) => ({ id: `${set}-${num}`, set, sn: set.toUpperCase(), num: String(num), name: `Card ${num}`, normal: true, rel: '2020-01-01', ...more });
 const pocket = (prints, status = 'sure') => ({ status, prints }), picked = (pockets, more) => choosePrints(pockets, more).map(r => r && `${r.card.id}${r.others ? ` +${r.others}` : ''}`);
@@ -14,6 +14,17 @@ test('which printing it is', () => {
   assert.deepEqual(picked([pocket([print('new', 5), print('old', 7), print('mid', 2)])], { mine: new Set(['old']) }), ['old-7 +2'], 'a set you have cards from, but not for certain');
 });
 
+test('a card that is also in The List', () => {
+  const copy = num => print('plst', num, { normal: false }), prints = [print('iko', 61), print('dmr', 5), copy('IKO-61'), copy('DMR-99')], [r] = choosePrints([pocket(prints)]);
+  assert.deepEqual([r.card.id, r.others, r.list.map(c => c.num)], ['iko-61', 1, ['IKO-61', 'DMR-99']], 'is taken for the original, and its twins are told');
+  for (const more of [{ home: 'dmr' }, { home: 'iko' }]) assert.equal(choosePrints([pocket(prints)], more)[0].list.length, 2, 'also if the set is known');
+  assert.equal(twinOnList(prints[0], r.list).num, 'IKO-61', 'by its number'); assert.equal(twinOnList(prints[1], r.list), null, 'number 5 has none'); assert.equal(twinOnList(prints[1], undefined), null);
+  assert.ok(!('list' in choosePrints([pocket([print('iko', 61)])])[0])); assert.equal(choosePrints([pocket([copy('IKO-61')])])[0].card.set, 'plst', 'if nothing else looks like it');
+});
+test('only the corner with the symbol is compared', () => {
+  const plain = v => ({ width: 100, height: 140, data: new Uint8ClampedArray(100 * 140 * 4).fill(v) }), a = plain(10), c = withCorner(a, plain(200)), at = (x, y) => c.data[(y * 100 + x) * 4];
+  assert.deepEqual([at(0, 126), at(12, 139), at(13, 139), at(0, 125), at(99, 0)], [200, 200, 10, 10, 10]); assert.equal(a.data[126 * 400], 10, 'the first picture stays as it is'); assert.equal(withCorner(a, { ...plain(1), width: 99 }), null);
+});
 test('the same picture twice in a set: the regular card, unless the other one belongs there', () => {
   const plains = pocket([print('tmt', 305, { finishes: ['foil'] }), print('tmt', 191, { finishes: ['nonfoil', 'foil'] })]), twice = pocket([print('tmt', 20), print('tmt', 9)]);
   assert.deepEqual(picked([plains]), ['tmt-191'], 'however they are listed'); assert.deepEqual(picked([plains], { home: 'tmt' }), ['tmt-191']); assert.deepEqual(picked([plains], { mine: new Set(['tmt']) }), ['tmt-191']);
