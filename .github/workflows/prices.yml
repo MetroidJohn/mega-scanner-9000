@@ -1,4 +1,5 @@
-# Once a day, saves TCGplayer's lowest prices to the `prices` branch, where the app reads them.
+# Once a day, saves TCGplayer's lowest prices to the `prices` branch, and three times a week the market prices to the `history` branch, where
+# the app reads them.
 name: Lowest prices
 on:
   schedule:
@@ -6,14 +7,14 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [tools/lowest_prices.py, .github/workflows/prices.yml]
+    paths: [tools/lowest_prices.py, tools/price_history.py, .github/workflows/prices.yml]
 permissions:
   contents: write
 concurrency: prices
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Get prices
@@ -22,7 +23,7 @@ jobs:
           git show FETCH_HEAD:boxes.json > /tmp/boxes.json || : > /tmp/boxes.json
           # Without a saved box list, build everything even if the prices are not new.
           if [ -s /tmp/boxes.json ]; then git show FETCH_HEAD:updated.txt > /tmp/previous.txt; else : > /tmp/previous.txt; fi
-          python3 tools/lowest_prices.py out "$(cat /tmp/previous.txt)" /tmp/boxes.json
+          python3 tools/lowest_prices.py out "$(cat /tmp/previous.txt)" /tmp/boxes.json /tmp/market.json
       - name: Save to the prices branch
         run: |
           [ -f out/updated.txt ] || exit 0
@@ -31,3 +32,21 @@ jobs:
           git --work-tree=out add -A
           git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Prices $(cat out/updated.txt)"
           git push -f origin HEAD:refs/heads/prices
+      - name: Keep the price history
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          found=0; git ls-remote --exit-code --heads origin history > /dev/null || found=$?
+          case $found in
+            0) git clone -q --depth=1 --branch history "https://github.com/$GITHUB_REPOSITORY" /tmp/history ;;
+            2) git init -q /tmp/history ;; # There is none yet, so it is filled from the archive, which should happen only once.
+            *) exit 1 ;;
+          esac
+          command -v 7z > /dev/null || sudo apt-get install -y p7zip-full
+          python3 tools/price_history.py /tmp/history /tmp/market.json
+          cd /tmp/history
+          git add -A
+          if git rev-parse -q --verify HEAD > /dev/null && git diff --cached --quiet; then exit 0; fi
+          git checkout -q --orphan new
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Price history"
+          git push -fq "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" HEAD:refs/heads/history

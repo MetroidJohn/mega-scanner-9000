@@ -1,12 +1,13 @@
 """Saves TCGplayer's lowest listing price for every Magic card, and prices of sealed boxes and Commander decks, for the app to read.
 
-    python3 tools/lowest_prices.py OUT_DIR [PREVIOUS_STAMP] [PREVIOUS_BOXES_JSON]
+    python3 tools/lowest_prices.py OUT_DIR [PREVIOUS_STAMP] [PREVIOUS_BOXES_JSON] [MARKET_JSON]
 
 Data comes from tcgcsv.com, whose guidelines are followed here: one pull a day, only when there is a
 new build, a named User-Agent, a pause between requests, and never a request from the app itself.
 Output is one small file per 1000 TCGplayer product ids, {"id": [regular, foil]} in US dollars, and
 boxes.json, [{id, set, date, boxes: [[id, name, lowest, market]], decks: [the same]}]. Product names are large to download and rarely
 change, so they are read again only for new and upcoming sets and, on Mondays, for all.
+MARKET_JSON gets the market prices of the day in cents, {"day": "2026-12-25", "prices": {"id": [regular, foil]}}, for price_history.py.
 """
 import datetime, json, os, re, sys, time, urllib.request
 
@@ -62,7 +63,7 @@ def sealed_in(g):
             [n for n in names if IS_DECK.search(n[1]) and not NOT_DECK.search(n[1])])
 
 
-files, failed, count, sealed = {}, 0, 0, []
+files, failed, count, sealed, market = {}, 0, 0, [], {}
 groups = json.loads(get('tcgplayer/1/groups'))['results']
 for g in groups:
     time.sleep(.1)
@@ -90,9 +91,15 @@ for g in groups:
             pid = int(r['productId'])
             files.setdefault(pid // 1000, {}).setdefault(pid, [None, None])[slot] = low
             count += 1
+        price = r.get('marketPrice')
+        if isinstance(price, (int, float)) and price > 0 and slot is not None:
+            market.setdefault(int(r['productId']), [0, 0])[slot] = max(1, round(price * 100))
 if count < 50000:
     sys.exit(f'Only {count} prices found, which looks wrong. Keeping the previous ones.')
 
+if len(sys.argv) > 4:
+    with open(sys.argv[4], 'w') as f:
+        json.dump({'day': stamp[:10], 'prices': market}, f, separators=(',', ':'))
 os.makedirs(os.path.join(out, 'low'), exist_ok=True)
 for k, v in files.items():
     with open(os.path.join(out, 'low', f'{k}.json'), 'w') as f:
