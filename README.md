@@ -44,7 +44,7 @@ Hold the phone flat above the page. Tilt it slightly if there is glare, and turn
 
 ## How the auto scanner works
 
-1. `js/auto.js` hands one picture of the camera after the other to a worker, `js/autoworker.js`. There `js/spot.js` finds all cards in it at once, whichever way they lie, with a small net trained on drawn tables, and `js/outline.js` lays an exact outline around each.
+1. `js/auto.js` hands one picture of the camera after the other to a worker, `js/autoworker.js`. There `js/spot.js` finds all cards in it at once, whichever way they lie, with a small net trained on drawn tables, and `js/outline.js` lays an exact outline around each, with a second small net for the corners (`js/corners.js`). That takes a moment, so `js/drift.js` watches how the picture moves meanwhile, and the outlines stay on the cards.
 2. `js/table.js` remembers where every card lies on the table, in mm, reckoned from the cards around it (`js/view.js` works out where the camera is). So a card stays the same card while the phone shakes, turns or moves away and comes back, and counts once. When a card counts again is written at the top of that file, and tested in `test/table.test.mjs`.
 3. `js/cutout.js` straightens a card, and `js/onecard.js` looks it up among all 66,000 pictures, in a few thousandths of a second with a little WebAssembly (`js/kernel.js`, made from `tools/kernel.c`). What is not certain is read again from the next pictures instead of guessed.
 4. `js/autoview.js` draws the outlines and the row of captured cards, and `capture` in `js/app.js` puts them onto a page of their own kind (`auto`), with the photo of each card.

@@ -1,37 +1,33 @@
 // Watches a table through one picture after another: finds the cards on it, follows them, says which of them should be read, and decides from what was read
 // which card is to be counted. autoworker.js brings the pictures, table.js knows the rules for never counting a card twice.
 //
-//   const watch = makeWatch({ net, nets, width, height })      net, nets: what spot.js and single.js know; the size of the pictures, 640 pixels on the longest side
+//   const watch = makeWatch({ net, width, height })      net: readSpots of spot.js; the size of the pictures, 640 pixels on the longest side
 //   watch.picture(img, { time, area })       area: [x, y, w, h], only cards whose middle is in it are read. Returns { cards, read, take, doubt }:
 //                                            cards: [{ key, quad, state, name }], what is to be seen now. read: cards that should be read, the most urgent first
+//   watch.turned(width, height)      the phone was turned: the pictures have another shape, the table is the same
 //   watch.asked(card), watch.heard(card, answer, extra)        a card is being read; and what came of it (onecard.js), with anything that belongs to it
+//   watch.shapes(card)              the outlines to read it with, one or two. `heard` then gets a list of as many answers
 //   take: [{ card, answer, extra }] to be counted now; doubt: the same for those that are cards, but will not be known
 import { findSpots } from './spot.js';
-import { develop, settle, boxAt, face, around } from './outline.js';
+import { outlines } from './corners.js';
+import { develop, face, around } from './outline.js';
 import { makeTable } from './table.js';
-import { middle, area, planeOf, spotOn } from './view.js';
+import { area as sizeOf, middle, onTable, outline, planeOf, see, shared } from './view.js';
 
-const GOOD = 1;                                      // score of an outline that needs no other try
-const sig = v => 1 / (1 + Math.exp(-v)), within = ([x, y], a) => !a || (x >= a[0] && y >= a[1] && x <= a[0] + a[2] && y <= a[1] + a[3]);
-export const DOUBT = 2200, LIKELY = .5;               // ms after which a card that is not known is given out as such; and how sure it has to be that it is one, to be shown
+const within = ([x, y], a) => !a || (x >= a[0] && y >= a[1] && x <= a[0] + a[2] && y <= a[1] + a[3]);
+export const DOUBT = 2200, LIKELY = .5, SURELY = .65, FORM = .09, RIM = .045;               // ms after which a card that is not known is given out as such; and how sure it has to be that it is one, to be shown
 
-export function makeWatch({ net, nets, width, height }) {
-  const table = makeTable({ width, height }), me = { table, picture, asked, heard, times: {} }; let before = null, take = [], doubt = [];
+export function makeWatch({ net, width, height }) {
+  const table = makeTable({ width, height }), me = { table, picture, turned, shapes, asked, heard, times: {} }; let before = null, take = [], doubt = [], count = 0;
+
+  function turned(w, h) { width = w; height = h; before = null; table.turned(w, h); }
 
   // ---------- what is in the picture ----------
-  // Every card with its exact outline. The table's tilt says how the cards are foreshortened, and that is where the outlines start from: the tilt in the last picture,
-  // or that which goes with how large the cards seem, or none at all, whichever leads to a card.
+  // The table's tilt says how the cards are foreshortened, and that is where the outlines start from: the tilt in the last picture, or that which goes with how large
+  // the cards seem, or none at all, whichever leads to a card.
   function find(photo) {
-    const rough = findSpots(net, photo), on = table.cards.filter(c => c.spot).length, found = [], starts = [];
-    if (table.view && !table.lost && on) starts.push(planeOf(rough, table.eye, table.view, on)); if (rough.length > 2) starts.push(planeOf(rough, table.eye)); starts.push(null);
-    for (const s of rough) {
-      let t = null; for (const plane of starts) { const n = settle(photo, nets, plane ? spotOn(plane, s) : boxAt(s)); if (n && (!t || n.score > t.score)) t = n; if (t?.score > GOOD) break; }
-      if (!t) continue;
-      const q = t.quad, m = middle(q), w = Math.sqrt(Math.abs(area(q)) / 5544) * 63; if (Math.hypot(m[0] - s.x, m[1] - s.y) > .45 * s.w) continue;
-      found.push({ quad: q, m, w, p: Math.min(s.p, sig(t.score + .7)), score: t.score });
-    }
-    const spots = []; for (const s of found.sort((a, b) => b.p - a.p)) { if (s.p < .3 || spots.some(o => Math.hypot(o.m[0] - s.m[0], o.m[1] - s.m[1]) < .35 * Math.min(o.w, s.w))) continue; const f = face(photo, s.quad); if (f) spots.push({ ...s, face: f }); }
-    return spots;
+    const here = table.cards.filter(c => c.spot), on = here.length, rough = findSpots(net, photo, .25, ++count % 2 > 0 || here.some(c => c.spot.w > .22 * width));       // large cards do not come and go that quickly
+    return outlines(net, photo, rough, [table.view && !table.lost && on ? planeOf(rough, table.eye, table.view, on) : null, rough.length > 2 ? planeOf(rough, table.eye) : null]).flatMap(s => { const f = face(photo, s.quad); return f ? [{ ...s, face: f }] : []; });
   }
   // Is the view about where it was when a card was last seen in its place? Goes by the table beside the cards, in 40 by 30 pieces: it is, if most of them
   // look the same. A hand may be in the way, and the light may have changed as a whole. undefined: the table is too plain to tell.
@@ -53,16 +49,29 @@ export function makeWatch({ net, nets, width, height }) {
     table.look(time, spots, { face: q => face(photo, q), around: (q, o) => around(photo, q, o), get still() { if (!asked) { asked = true; same = still(now); } return same; } });
     if (!table.lost) before = { ...now, boxes: boxesOf(table.cards.filter(c => c.quad && c.land === table.land).map(c => c.quad), width / w) }; lap('table');
     take = []; doubt = [];
+    // How strongly the patterns of cards show in this light: something that shows much less of any, and of which nothing can be said, is an empty frame or the like. Dark cards
+    // show little as well, so it only decides where the finder is not sure either.
+    const shows = table.cards.filter(c => c.known).map(c => c.known.answer.contrast).sort((a, b) => a - b), usual = shows.length ? shows[shows.length >> 1] : .6;
+    const empty = ({ best, p }) => best && p < SURELY && best.answer.margin < .1 && best.answer.contrast < .55 * usual;
+    // How far an outline is from that of a card which lies flat on this table, as a part of its width. On a table that is 2 % for most cards, and up to 8; for a phone, a box or a book
+    // beside them, which are longer, shorter or of another size, 10 % and more. The pages of a binder are not flat, there it is 4 % for most cards and often over 10: so what
+    // the known cards show in the same picture counts, too.
+    const form = q => { const o = outline(onTable(table.view, q)).map(p => see(table.view, ...p)); return o.reduce((t, p, i) => t + Math.hypot(p[0] - q[i][0], p[1] - q[i][1]), 0) / 4 / Math.sqrt(Math.abs(sizeOf(q)) / 1.397); };
+    for (const c of table.cards) if (c.spot && table.view) { const f = form(c.quad); c.form = c.form == null ? f : c.form + (f - c.form) * .2; }
+    const flat = table.cards.filter(c => c.known && c.spot).map(c => c.form).sort((a, b) => a - b), most = Math.max(FORM, 4 * (flat[flat.length >> 1] || 0));
     const inPicture = q => q.every(([x, y]) => x > 1 && y > 1 && x < width - 1 && y < height - 1), out = [], read = [];
     for (const c of [...table.cards]) {
       if (c.sight !== 'spot' && c.sight !== 'seen') continue;
       const own = within(middle(c.quad), area);
       if (c.known && !c.done && own) decide(c);
       if (!table.cards.includes(c)) continue;
-      // What only looks a little like a card, such as a frame printed on a playmat, is not shown, unless it can be read.
-      if (c.done || c.known || c.p > LIKELY) out.push({ key: c.key, quad: c.quad, state: c.done ? 'done' : c.tries > 2 && !c.known && time - c.first > 900 ? 'check' : 'new', name: c.done || c.known ? c.title : null });
+      // What only looks a little like a card, such as a frame printed on a playmat, is not shown, unless it can be read. As long as nothing was read, there may be no cards at all, and it
+      // has to look more like one. Nor is what overlaps a card that lies there openly:
+      // half of that card and some table can look like another one.
+      const real = c.done || c.known || (c.p > (shows.length ? LIKELY : SURELY) && !(c.form > most) && !empty(c) && !table.cards.some(o => o !== c && o.done && o.spot && o.same > .5 && o.land === c.land && shared(c, o) > .28));
+      if (real) out.push({ key: c.key, quad: c.quad, state: c.done ? 'done' : c.tries > 2 && !c.known && time - c.first > 900 ? 'check' : 'new', name: c.done || c.known ? c.title : null });
       if (own && c.sight === 'spot' && !c.busy && !(c.known && !c.done) && inPicture(c.quad) && (!c.done || c.odd > 3) && !(time < c.next)) read.push(c);
-      if (own && !c.done && !c.known && !c.doubted && c.best && c.tries > 3 && c.seen > 8 && c.p > .75 && time - c.first > DOUBT && c.best.answer.status !== 'empty' && !table.known(c, c.best.answer.art)) { c.doubted = true; doubt.push({ card: c, ...c.best }); }
+      if (real && own && !c.done && !c.known && !c.doubted && c.best && c.tries > 3 && c.seen > 8 && c.p > .75 && time - c.first > DOUBT && c.best.answer.score > .45 && !table.known(c, c.best.answer.art)) { c.doubted = true; doubt.push({ card: c, ...c.best }); }
     }
     read.sort((a, b) => urgent(a) - urgent(b));
     return { cards: out, read, take, doubt };
@@ -70,10 +79,18 @@ export function makeWatch({ net, nets, width, height }) {
   const urgent = c => (c.sure ? 0 : c.done ? 3 : c.tries ? 2 : 1) * 1e7 + (c.tries ? c.asked : -c.p * 100);
 
   // ---------- reading ----------
+  // Of several readings of one picture the one that fits best. If they are sure of different cards, none is.
+  function bestOf(list) {
+    const [a, ...more] = list.filter(Boolean).sort((a, b) => (b.status === 'sure') - (a.status === 'sure') || b.score - a.score); return a && more.some(b => b.status === 'sure' && b.art !== a.art) ? { ...a, status: 'check' } : a;
+  }
+  // A sleeve is a little larger than the card in it, by 1 to 7 %, and the finder often takes its edge for the card's. A card that was not read that well is therefore read twice
+  // from the same picture, the second time without such a rim. Without this, another printing with the same art can seem to fit better.
+  function shapes(c) { const m = middle(c.quad); return c.rating < .8 ? [c.quad, c.quad.map(p => p.map((v, i) => m[i] + (v - m[i]) * (1 - RIM)))] : [c.quad]; }
   function asked(c) { c.busy = true; c.way = c.turns; c.asked = table.time; c.tries = (c.tries || 0) + 1; }
   function heard(c, answer, extra) {
-    c.busy = false; if (!answer || !table.cards.includes(c)) return;
+    c.busy = false; if (Array.isArray(answer)) answer = bestOf(answer); if (!answer || !table.cards.includes(c)) return;
     if (answer.status === 'sure' && answer.turn && c.way === c.turns) table.turn(c);
+    c.rating = answer.score;
     c.next = table.time + (answer.status === 'sure' ? 0 : c.tries < 4 ? 60 : c.tries < 10 && c.p > LIKELY ? 250 : 600);
     c.hint = answer.looks;                            // to be looked at closely the next time, too
     if (answer.status !== 'sure') { if (!c.done && (!c.best || answer.score > c.best.answer.score)) c.best = { answer, extra }; if (c.done) c.next = table.time + 700; return; }

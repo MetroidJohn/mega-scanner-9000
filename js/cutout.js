@@ -1,4 +1,4 @@
-// Cuts a card out of a photo: first a piece of the photo with the card in it, then the card straightened and the right way up.
+// Cuts a card out of a photo: first a piece of the photo with the card in it, then the card straightened and the right way up, and at last as a JPEG.
 import * as R from './recognize.js';
 
 const MOST = 900, MARGIN = 2;                         // the photo of a card is at most this many pixels high, and shows this much (mm) around a pocket of 67 by 92
@@ -21,4 +21,11 @@ export function straight({ data: d, width: W, height: H }, corners) {
     out[o + 3] = 255;
   }
   return { data: out, width, height, map: [k, 0, MARGIN * k, 0, k, MARGIN * k, 0, 0, 1] };
+}
+// What the app gets of a card: what was read (`answer`, as worker.js gives it for auto.js), and the card out of the piece of the picture that it was read from (`extra`), as a JPEG.
+let print = null;
+export async function photoOf({ art, looks, turn, corners, ...result }, extra) {
+  const { data, width, height, map } = straight(extra, corners); print ||= new OffscreenCanvas(1, 1).getContext('2d', { alpha: false });
+  print.canvas.width = width; print.canvas.height = height; print.putImageData(new ImageData(data, width, height), 0, 0);
+  return { result: { ...result, pose: { dx: 0, dy: 0, k: 1, t: 0, e: 0, s: 0 } }, photo: await print.canvas.convertToBlob({ type: 'image/jpeg', quality: .9 }), map, width, height };
 }

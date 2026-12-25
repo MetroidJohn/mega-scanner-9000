@@ -19,8 +19,9 @@
 //                                   whether the view is about where it was when a card was last seen: true, false, or undefined on a table too plain to tell
 //   table.cards                     [{ key, x, y, t, quad, sight, done, name, ... }]. sight: 'spot' found, 'seen' not found but it is there, 'out' of the picture,
 //                                   'under' another card, 'hidden', or 'empty': its place is there without it
+//   table.turned(width, height)     the pictures have another shape from now on
 //   table.count(card, name)         the card was read for sure: 'count' it, it is the 'same' as one that was counted, or 'wait'
-import { fitView, firstView, onTable, outline, see, wrap, area } from './view.js';
+import { between, fitView, firstView, onTable, outline, see, shared, wrap, area } from './view.js';
 import { alike, upside } from './outline.js';
 
 export const GONE = 3000, FOCAL = .78;                // ms; and what a phone's camera has, as a part of the picture's longer side
@@ -44,12 +45,15 @@ function carry({ R, T, f, cx, cy }, m) {
 }
 
 export function makeTable({ width, height, focal = FOCAL }) {
-  const eye = { f: focal * Math.max(width, height), cx: width / 2, cy: height / 2 }, me = { eye, known, turn, cards: [], view: null, lost: false, land: 0, time: 0, speed: 0, look, count, replace, place };
-  let keys = 0, lands = 0, path = 0;                  // land: every table has a number; path: how far the view has moved, in mm
+  const eyeOf = () => ({ f: focal * Math.max(width, height), cx: width / 2, cy: height / 2 }), me = { eye: eyeOf(), turned, known, turn, cards: [], view: null, lost: false, land: 0, time: 0, speed: 0, anew: 0, look, count, replace, place };
+  let keys = 0, lands = 0, path = 0, skew = 0;                  // land: every table has a number; path: how far the view has moved, in mm
 
   const inside = (q, rim = 0) => q.every(([x, y]) => x > rim && y > rim && x < width - rim && y < height - rim);
   function place(card) { return me.view && card.land === me.land ? outline(card).map(p => see(me.view, ...p)) : null; }      // where it should be in the picture
   const others = card => me.cards.filter(c => c !== card && c.land === card.land && far(c, card) < 170).map(place);
+
+  // The phone was turned, and its pictures have another shape now. The table is the same.
+  function turned(w, h) { width = w; height = h; me.eye = eyeOf(); me.lost = !!me.view; me.view = null; }
 
   // How to lay what is seen now (cards on a table of their own) over cards that are known, so that most of them match. Returns { move, pairs, score }.
   function match(seen, known, guess) {
@@ -68,9 +72,10 @@ export function makeTable({ width, height, focal = FOCAL }) {
       if (guess && seen.length) { const a = moved(seen[0], m), b = moved(seen[0], guess); score -= Math.min(.5, far(a, b) / 400 + lean(a.t - b.t) / 6); }      // the view has rather moved a little than much
       if (score > best.score) best = { score, pairs: one, move: m };
     }
-    // Is it to be believed? If the view is about where it was, a little likeness will do. If it has jumped, one card must look the same without a doubt, or two of them.
-    const like1 = best.pairs.map(p => p.same), jump = !guess || !best.move || far(moved(seen[0], best.move), moved(seen[0], guess)) > 45;
-    if (!(jump ? like1.some(v => v > TWIN) || like1.filter(v => v > .45).length > 1 : like1.some(v => v > .3) || like1.length > 1)) best.pairs = [];
+    // Is it to be believed? That cards lie in the same places says little: others may be laid out in the same rows. If the view is about where it was, half of them must look
+    // a little like the ones that are known. If it has jumped, one must look the same without a doubt, or two of them.
+    const looks = n => best.pairs.filter(p => p.same > n).length, jump = !guess || !best.move || far(moved(seen[0], best.move), moved(seen[0], guess)) > 45;
+    if (!(jump ? looks(TWIN) || looks(.45) > 1 : looks(.3) && looks(.3) * 2 >= best.pairs.length)) best.pairs = [];
     return best;
   }
 
@@ -78,16 +83,16 @@ export function makeTable({ width, height, focal = FOCAL }) {
     const dt = Math.min(400, Math.max(0, time - me.time)), here = me.cards.filter(c => c.land === me.land); let seen = [], pairs = [], first = null, known = here.length > 0;
     me.time = time; for (const c of me.cards) { c.spot = null; c.sight = null; }
     if (spots.length) {
-      first = firstView(spots.map(s => s.quad), eye); seen = spots.map((s, i) => ({ ...first.cards[i], face: s.face, s }));
+      first = firstView(spots.map(s => s.quad), me.eye); seen = spots.map((s, i) => ({ ...first.cards[i], face: s.face, s }));
       if (known) {
         const guess = me.lost ? null : moveTo(seen[0], onTable(me.view, spots[0].quad), false), found = match(seen, here, guess);
         if (found.pairs.length) {
-          const now = found.pairs.map(({ i, j, same }) => { const card = here[j], over = Math.abs(wrap(moved(seen[i], found.move).t - card.t)) > Math.PI / 2, spot = seen[i].s; return { card, spot, over, same, quad: over ? flip(spot.quad) : spot.quad }; });
+          const now = found.pairs.map(({ i, j, same }) => { const card = here[j], over = Math.abs(wrap(moved(seen[i], found.move).t - card.t)) > Math.PI / 2, spot = seen[i].s; return { i, card, spot, over, same, quad: over ? flip(spot.quad) : spot.quad }; });
           let view = me.lost ? null : fitView(me.view, now); if (!view || view.off > 4) { const again = fitView(carry(first.view, found.move), now, { steps: 8 }); if (!view || again.off < view.off) view = again; }
           pairs = now.filter(p => { p.at = onTable(view, p.quad); return far(p.at, p.card) < (p.same > LIKE ? WIDE : NEAR) && lean(p.at.t - p.card.t) < TURN; });
           // After a jump, one card that looks alike is not enough, if others that should be there are not.
           if (me.lost && anew(pairs.length, here.filter(c => c.seen > 3 && !pairs.some(p => p.card === c) && inside(outline(c).map(p => see(view, ...p)), 6)).length)) pairs = [];
-          if (pairs.length) { if (!me.lost) { const [a, b] = see(view, 0, 0), [c, d] = see(me.view, 0, 0); const way = Math.hypot(a - c, b - d) * view.T[2] / view.f; path += way; me.speed += (way / Math.max(30, dt) * 1000 - me.speed) * .5; } me.view = view; me.lost = false; }
+          if (pairs.length) { if (!me.lost) { const [a, b] = see(view, 0, 0), [c, d] = see(me.view, 0, 0); const way = Math.hypot(a - c, b - d) * view.T[2] / view.f; path += way; me.speed += (way / Math.max(30, dt) * 1000 - me.speed) * .5; } me.view = view; me.lost = false; askew(pairs, first, seen); }
         }
       }
     }
@@ -98,7 +103,9 @@ export function makeTable({ width, height, focal = FOCAL }) {
     // ---------- the cards that were known ----------
     const taken = new Set();
     for (const { card: c, spot, quad, at, over } of pairs) {
-      const k = Math.max(.08, 1 / (c.seen + 1)) * Math.min(1, large(quad) / 60) ** 2; taken.add(spot);        // seen small or at a slant, its place is not that exact c.x += (at.x - c.x) * k; c.y += (at.y - c.y) * k; c.t = wrap(c.t + wrap(at.t - c.t) * k);
+      // Its place becomes more exact with every look. Seen small or at a slant, it says less.
+      const k = Math.max(.08, 1 / (c.seen + 1)) * Math.min(1, large(quad) / 60) ** 2; taken.add(spot);
+      c.x += (at.x - c.x) * k; c.y += (at.y - c.y) * k; c.t = wrap(c.t + wrap(at.t - c.t) * k);
       Object.assign(c, { spot, over, quad, sight: 'spot', last: time, missing: 0, p: c.p + (spot.p - c.p) * .2 }); c.seen++;
       c.same = alike(spot.face, c.face, over).same; if (c.same > LIKE) { c.odd = 0; blend(c.face, spot.face, over, c.seen < 4 ? .4 : .1); } else c.odd++;       // odd: it lies where that card lay, but looks different
       if (c.seen % 4 === 2) c.rim = eyes.around?.(quad, others(c)) || c.rim;
@@ -125,9 +132,17 @@ export function makeTable({ width, height, focal = FOCAL }) {
       c.sight = clear > .75 ? 'empty' : 'hidden'; if (clear <= .75) c.veiled = time;
       if (plain) { if (clear > .75) c.missing += dt; else if (clear < 0 && next > 1) c.missing += dt * .5; }      // with cards all around there is no table to go by; then it takes longer
     }
-    const on = me.cards.filter(c => c.spot); for (const a of on) if (a.done) for (const b of on) if (!b.done) (a.beside ||= new Set()).add(b.key);          // seen at the same time: certainly two cards
+    const on = me.cards.filter(c => c.spot); for (const a of on) if (a.done && a.same > LIKE) for (const b of on) if (!b.done && shared(a, b) < .1) { a.beside ||= new Map(); a.beside.set(b.key, (a.beside.get(b.key) || 0) + 1); }          // both plainly there, next to each other
     me.cards = me.cards.filter(c => c.missing < GONE && !(!c.done && (c.seen < 3 || c.land !== me.land) && time - c.last > (c.seen < 3 ? 700 : 20000)) && time - c.last < 600000);
     return me.cards;
+  }
+
+  // A map that was begun from a blurred picture can lean the wrong way (see mirrored in view.js). It agrees with itself, so it would stay like that; but the cards in the picture fit
+  // together better without it, and at quite another tilt. If that is so several times in a row, their places are taken anew.
+  function askew(pairs, first, seen) {
+    skew = between(me.view, first.view) > .7 && first.view.off < me.view.off ? skew + 1 : Math.max(0, skew - 1); if (skew < 4) return;
+    const m = moveTo(seen[pairs[0].i], pairs[0].card, pairs[0].over); skew = 0; me.view = carry(first.view, m); me.anew++;
+    for (const p of pairs) { p.at = onTable(me.view, p.quad); Object.assign(p.card, p.at, { rim: null, seen: Math.min(p.card.seen, 4) }); }
   }
 
   // On a table without any marks, no known card is to be seen any more. A hand that takes the last one away is in the picture before; without one, the phone moved.
@@ -137,7 +152,7 @@ export function makeTable({ width, height, focal = FOCAL }) {
   }
 
   // Is this most likely a card that was counted already, seen badly? Then it need not be asked about.
-  function known(card, name) { return me.cards.some(k => k !== card && k.done && k.land === card.land && (far(k, card) < LAP || (k.name === name && !k.beside?.has(card.key)))); }
+  function known(card, name) { return me.cards.some(k => k !== card && k.done && k.land === card.land && (far(k, card) < LAP || (k.name === name && !(k.beside?.get(card.key) > 1)))); }
 
   // ---------- counting ----------
   // The card is the other way up than it seemed.
@@ -155,7 +170,7 @@ export function makeTable({ width, height, focal = FOCAL }) {
       }
       const d = far(k, card);
       if (d < 26 || (d < LAP && !k.spot)) return join(k, card);         // two cards that both lie in full view cannot be this close
-      if (k.beside?.has(card.key)) continue;
+      if (k.beside?.get(card.key) > 1) continue;                        // two pictures showed both: certainly two cards
       if (k.sight === 'out' && d > LAP + .04 * path) continue;
       if (k.sight === 'empty' && k.missing > 300) return join(k, card);
       if (k.sight !== 'under') { card.waits ??= me.time; if (me.time - card.waits > GONE) return join(k, card); }          // in doubt it is the same; but where another card lies, that is soon settled

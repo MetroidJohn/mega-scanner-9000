@@ -8,6 +8,13 @@ export const CARD = [[-31.5, -44], [31.5, -44], [31.5, 44], [-31.5, 44]];
 export const outline = ({ x, y, t }) => { const c = Math.cos(t), s = Math.sin(t); return CARD.map(([a, b]) => [x + a * c - b * s, y + a * s + b * c]); };
 export const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));   // an angle between -180 and 180 degrees
 
+// What part of card a card b lies on, or under.
+export function shared(a, b) {
+  const c = Math.cos(b.t), s = Math.sin(b.t), C = Math.cos(a.t), S = Math.sin(a.t); if (Math.hypot(a.x - b.x, a.y - b.y) > 108) return 0; let n = 0;
+  for (let j = 0; j < 9; j++) for (let i = 0; i < 7; i++) { const u = i * 9 - 27, v = (j + .5) * 88 / 9 - 44, x = a.x + u * C - v * S - b.x, y = a.y + u * S + v * C - b.y; if (Math.abs(x * c + y * s) < 31.5 && Math.abs(y * c - x * s) < 44) n++; }
+  return n / 63;
+}
+
 export const see = ({ R, T, f, cx, cy }, x, y) => { const z = R[6] * x + R[7] * y + T[2]; return [f * (R[0] * x + R[1] * y + T[0]) / z + cx, f * (R[3] * x + R[4] * y + T[1]) / z + cy]; };
 // The place on the table that is seen at a pixel.
 export function hit({ R, T, f, cx, cy }, u, v) {
@@ -67,14 +74,24 @@ export function fitView(view, pairs, { steps = 6, calm = 4e-3, loose = 3 } = {})
 // changes the view, and the view the places, it takes some rounds. Returns { view, cards }.
 export function firstView(quads, { f, cx, cy }, rounds = 12) {
   const q = quads[0], w = Math.sqrt(Math.abs(area(q)) / 5544), m = middle(q), t = Math.atan2(q[1][1] - q[0][1] + q[2][1] - q[3][1], q[1][0] - q[0][0] + q[2][0] - q[3][0]), Z = f / w;
-  let view = { R: [Math.cos(t), -Math.sin(t), 0, Math.sin(t), Math.cos(t), 0, 0, 0, 1], T: [(m[0] - cx) * Z / f, (m[1] - cy) * Z / f, Z], f, cx, cy }, cards = [{ x: 0, y: 0, t: 0 }];
-  view = fitView(view, [{ card: cards[0], quad: q }], { steps: 8 });
-  for (let n = 0; n < (quads.length > 1 ? rounds : 0); n++) {
-    cards = quads.map((q, i) => i ? onTable(view, q) : { x: 0, y: 0, t: 0 });
-    view = fitView(view, quads.map((quad, i) => ({ card: cards[i], quad })), { steps: 2 });
-  }
+  const lay = (view, steps) => {
+    let cards = [{ x: 0, y: 0, t: 0 }]; view = fitView(view, [{ card: cards[0], quad: q }], { steps }); if (quads.length < 2) return view;
+    for (let n = 0; n < rounds; n++) { cards = quads.map((q, i) => i ? onTable(view, q) : cards[0]); view = fitView(view, quads.map((quad, i) => ({ card: cards[i], quad })), { steps: 2 }); }
+    return view;
+  };
+  const one = lay({ R: [Math.cos(t), -Math.sin(t), 0, Math.sin(t), Math.cos(t), 0, 0, 0, 1], T: [(m[0] - cx) * Z / f, (m[1] - cy) * Z / f, Z], f, cx, cy }, 8), two = lay(mirrored(one, m), 8);
+  const view = two.off < .8 * one.off || (two.off < one.off && two.R[8] > one.R[8]) ? two : one;
   return { view, cards: quads.map(q => onTable(view, q)) };
 }
+// A flat card looks much the same whether it is tilted towards the camera or as much away from it, and a fit may end up at the wrong one of the two. This is the other one: the
+// table's normal on the other side of the line from the camera to the pixel m.
+function mirrored(view, m) {
+  const { R, f, cx, cy } = view, N = [R[2], R[5], R[8]], l = Math.hypot((m[0] - cx) / f, (m[1] - cy) / f, 1), L = [(m[0] - cx) / f / l, (m[1] - cy) / f / l, 1 / l], d = 2 * (N[0] * L[0] + N[1] * L[1] + N[2] * L[2]), M = L.map((v, i) => d * v - N[i]);
+  const axis = [N[1] * M[2] - N[2] * M[1], N[2] * M[0] - N[0] * M[2], N[0] * M[1] - N[1] * M[0]], sin = Math.hypot(...axis), turn = Math.atan2(sin, N[0] * M[0] + N[1] * M[1] + N[2] * M[2]);
+  return sin < 1e-6 ? view : { ...view, R: turnBy(R, axis.map(v => v / sin * turn)) };
+}
+// How far apart the tilts of two views are, in radians.
+export const between = (a, b) => Math.acos(Math.max(-1, Math.min(1, a.R[2] * b.R[2] + a.R[5] * b.R[5] + a.R[8] * b.R[8])));
 export const area = q => q.reduce((t, [x, y], i) => t + x * q[(i + 1) % 4][1] - y * q[(i + 1) % 4][0], 0) / 2;
 export const middle = ([a, b, c, d]) => {             // where the diagonals cross: also at a slant the card's own middle
   const x1 = c[0] - a[0], y1 = c[1] - a[1], x2 = d[0] - b[0], y2 = d[1] - b[1], n = x1 * y2 - y1 * x2, k = Math.abs(n) < 1e-9 ? .5 : ((b[0] - a[0]) * y2 - (b[1] - a[1]) * x2) / n;

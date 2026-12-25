@@ -1,7 +1,8 @@
 // node --test test/autoview.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { onScreen, tagPlace } from '../js/autoview.js';
+import { onScreen, tagPlace, moveOnScreen } from '../js/autoview.js';
+import { through } from '../js/auto.js';
 import { seen } from '../js/camera.js';
 
 test('an outline lies on the screen where the card is in the picture', () => {
@@ -14,4 +15,8 @@ test('the name lies across the middle of the card, however that is turned', () =
     const corners = [[-31, -44], [31, -44], [31, 44], [-31, 44]].map(([x, y]) => [200 + x * Math.cos(turn) - y * Math.sin(turn), 300 + x * Math.sin(turn) + y * Math.cos(turn)]), { x, y, width } = tagPlace(corners);
     assert.ok(Math.abs(x - 200) < 1e-6 && Math.abs(y - 300) < 1e-6 && Math.abs(width - 62) < 1e-6, `turned by ${turn}: ${[x, y, width]}`);
   }
+});
+test('outlines move on the screen as the picture does', () => {
+  const v = seen(1920, 2560, 390, 844), m = [.98, -.1, 60, .12, 1.01, -40, 2e-5, -3e-5, 1], on = moveOnScreen(v, m);
+  for (const p of [[700, 900], [1300, 2000], [960, 1280]]) { const a = onScreen(v, through(m, p)), b = through(on, onScreen(v, p)); assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-6, `${a} ${b}`); }
 });

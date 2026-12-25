@@ -1,6 +1,6 @@
 // Finds every card in a picture, whichever way it lies: loose on a table, side by side, a little over each other, near or far.
 //
-//   const net = await readSpots(bytes of spot.bin)
+//   const net = await readSpots(bytes of spot.bin)       also for corners.js
 //   findSpots(net, photo)  -> [{ x, y, w, a, p }], the likeliest first
 //
 // photo: a picture of 640 pixels on its longest side, from develop of outline.js. x, y: the middle of a card, w: how wide it is, in the picture's pixels;
@@ -13,7 +13,7 @@
 // (tools/spot.c), which needs a tenth of the time of plain JavaScript; its bytes are in front of the weights in spot.bin.
 
 const STEP = 8;
-const NAMES = ['L1', 'L2', 'L3', 'A1', 'D1', 'D2', 'D3', 'E1', 'E2', 'P1', 'U1', 'P2', 'U2', 'U3', 'H'];
+const NAMES = ['L1', 'L2', 'L3', 'A1', 'D1', 'D2', 'D3', 'E1', 'E2', 'P1', 'U1', 'P2', 'U2', 'U3', 'H', 'C1', 'C2', 'C3', 'C4', 'C5', 'C6'];       // the last six are the net of corners.js
 
 // The file: how long the program is, the program; for each layer how wide it looks, its inputs, outputs and step; for each layer what is added and the
 // scale of the weights, per output; then all weights in one byte each, by row, column, input and output.
@@ -28,6 +28,8 @@ export async function readSpots(buffer) {
     for (let q = 0, t = W; q < c; q += 16) { const wide = Math.min(16, c - q); for (let j = 0; j < n; j++) for (let z = q; z < q + wide; z++) net.all[t++] = bytes[j * c + z] * scale[z]; }   // in the order in which the program reads them
     net[name] = { k, a, c, s, B, W };
   });
+  net.patch = { x: { at: take(net, 48 * 64 * 3), w: 48, h: 64, c: 3 } };      // corners.js always looks at a window of this size
+  for (const [name, w, h, c] of [['C1', 24, 32, 16], ['C2', 12, 16, 32], ['C3', 6, 8, 48], ['C4', 3, 4, 64], ['C5', 1, 1, 96], ['C6', 1, 1, 16]]) net.patch[name] = { at: take(net, w * h * c), w, h, c };
   net.start = net.at;
   return net;
 }
@@ -60,10 +62,11 @@ function put(net, { d, w, h }) {
   return rooms;
 }
 
-export function findSpots(net, photo, least = .25) {
+// large: whether to look for cards that fill much of the picture, too: a quarter more work.
+export function findSpots(net, photo, least = .25, large = true) {
   const cut = Math.log(least / (1 - least)), found = [];
-  // Twice: the second time at a quarter of the size, for cards that fill much of the picture.
-  for (const level of [1, 2]) {
+  // Twice: the second time at a quarter of the size, for the large ones.
+  for (const level of large ? [1, 2] : [1]) {
     const f = 2 ** level, { at, w, h, c } = think(net, put(net, photo.levels[level])), { all } = net, heat = (i, j) => i < 0 || j < 0 || i >= w || j >= h ? -1e9 : all[at + (j * w + i) * c];
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
       const v = heat(i, j); if (v < cut) continue;

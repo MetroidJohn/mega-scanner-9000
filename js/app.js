@@ -491,7 +491,7 @@ function watchTable() {
     if (!ready && !await openLibrary()) throw new Error('This needs the card library');
     await ready;
     if (table === t) t.engine = scanner.startAuto({ video: $('video'), ask, see, area: () => { const v = view(); return v && [v.x, v.y, v.w, v.h]; },
-      take: got => capture(t, got, true), doubt: got => capture(t, got, false), trouble: m => { t.view.say(m); } });
+      take: got => capture(t, got, true), doubt: got => capture(t, got, false), drift: m => t.view.move(m), trouble: m => { t.view.say(m); } });
   };
   go().catch(e => { if (table === t) t.view.say(e.message); });
 }

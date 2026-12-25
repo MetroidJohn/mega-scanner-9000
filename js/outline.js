@@ -1,15 +1,12 @@
-// The exact outline of a card of which spot.js says roughly where it lies, and what the card looks like, to know it again in the next picture.
+// Pictures and outlines of cards: what the nets of spot.js and corners.js look at, and what a card looks like, to know it again in the next picture.
 //
 //   const photo = develop(img)              img: { data: RGBA, width, height }, 640 pixels on its longest side
-//   settle(photo, nets, quad)               -> { quad, score }: moves the corners onto the card; nets: readFinder of single.js. null if there is none
 //   boxAt(spot)                             -> the corners of an upright rectangle where spot.js found a card
 //   face(photo, quad)                       -> 264 numbers: colours and brightness of 8 by 11 pieces, without shade and tint
 //   alike(a, b)                             -> { same: -1 to 1, over: whether one of them is upside down }
 //   around(photo, quad, others)             -> the table next to a card, in 20 pieces, NaN where one of the others lies or the picture ends
 // quad: four corners in pixels, clockwise from the card's own top left.
-import { inside as single } from './single.js';
-
-const { look, careful, toMap, area } = single, GX = 8, GY = 11;
+const GX = 8, GY = 11;
 export const LONG = 640;
 // The photo as brightness and two colour differences in logs, so that shade and tint only add something; then halved again and again.
 const LOG = Float32Array.from({ length: 256 }, (_, i) => Math.log(i + 14)), R3 = LOG.map(v => v * .3), G59 = LOG.map(v => v * .59), B11 = LOG.map(v => v * .11);
@@ -26,17 +23,15 @@ export function develop({ data, width: w, height: h }) {
 
 const BOX = [[-31.5, -44], [31.5, -44], [31.5, 44], [-31.5, 44]];
 export const boxAt = ({ x, y, w, a }) => { const t = a + Math.PI / 2, c = Math.cos(t) * w / 63, s = Math.sin(t) * w / 63; return BOX.map(([u, v]) => [x + u * c - v * s, y + u * s + v * c]); };
-// The net of single.js looks at the card and says how its corners should move, again and again. `looks`: quick ones, then one careful look.
-export function settle(photo, { near }, quad, looks = 2) {
-  let t = { quad, score: 0 };
-  for (let i = 0; i < looks; i++) { t = look(photo, near, t.quad); if (!sound(t.quad)) return null; }
-  t = careful(photo, near, t);
-  return sound(t.quad) ? t : null;
+// The map from mm on the card, (0, 0) being its top left corner, to pixels.
+export function toMap([[x0, y0], [x1, y1], [x2, y2], [x3, y3]]) {
+  const sx = x0 - x1 + x2 - x3, sy = y0 - y1 + y2 - y3, ax = x1 - x2, ay = y1 - y2, bx = x3 - x2, by = y3 - y2, d = ax * by - bx * ay, g = (sx * by - bx * sy) / d, h = (ax * sy - sx * ay) / d;
+  return [(x1 - x0 + g * x1) / 63, (x3 - x0 + h * x3) / 88, x0, (y1 - y0 + g * y1) / 63, (y3 - y0 + h * y3) / 88, y0, g / 63, h / 88, 1];
 }
-// Four right-hand turns, and taller than wide: a card at a slant can seem square, but no more than that.
-function sound(q) {
-  const side = q.map(([x, y], i) => { const [u, v] = q[(i + 1) % 4]; return Math.hypot(x - u, y - v); }), tall = (side[1] + side[3]) / (side[0] + side[2]);
-  return tall > .95 && tall < 2.1 && area(q) > 300 && q.every(([x, y], i) => { const [u, v] = q[(i + 1) % 4], [s, t] = q[(i + 2) % 4]; return (u - x) * (t - v) > (v - y) * (s - u); });
+// Could this be a card? Four right-hand turns, no side much shorter than the one across, and not too thin: from very low a card is still a third as wide as it is long.
+export function sound(q) {
+  const side = q.map(([x, y], i) => { const [u, v] = q[(i + 1) % 4]; return Math.hypot(x - u, y - v); }), [a, b, c, d] = side, tall = (b + d) / (a + c);
+  return tall > .45 && tall < 4 && Math.min(a, c) > .5 * Math.max(a, c) && Math.min(b, d) > .5 * Math.max(b, d) && q.every(([x, y], i) => { const [u, v] = q[(i + 1) % 4], [s, t] = q[(i + 2) % 4]; return (u - x) * (t - v) > (v - y) * (s - u); });
 }
 
 // Averages of the photo (in logs: brightness and two colour differences) over nx by ny pieces of the window from (x0, y0) to (x1, y1), in card mm.
