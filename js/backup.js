@@ -115,7 +115,7 @@ const sameList = (a, b) => a.length === b.length && a.every((c, i) => c.id === b
 const covers = (a, b) => { const ids = new Set(a.map(c => c.id)); return b.every(c => ids.has(c.id)); };
 // Pages name their cards by position in the set's list. Scryfall adds cards to a set now and then, so another phone may have a
 // longer list, in which they stand elsewhere.
-function moved(scan, from, to) {
+export function moved(scan, from, to) {
   if (sameList(from, to)) return scan;
   const at = new Map(to.map((c, i) => [c.id, i])), go = p => p == null || typeof p === 'string' ? p : at.get(from[p]?.id) ?? null;
   return { ...scan, start: go(scan.start), slots: scan.slots.map(x => {

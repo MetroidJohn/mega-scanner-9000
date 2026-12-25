@@ -1,4 +1,4 @@
-// The search box of the Cards tab: names and numbers, and searches written the way Scryfall has them, like o:"draw a card" t:creature.
+// The search box of My Collection: names and numbers, and searches written the way Scryfall has them, like o:"draw a card" t:creature.
 // query.js takes such a search apart, the terms-*.js files know what each part means, and texts.js has the texts of the cards.
 import { compile, searches, fold } from './query.js';
 import { terms as text } from './terms-text.js';
