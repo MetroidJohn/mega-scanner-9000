@@ -58,7 +58,7 @@ const front = ({ day, address, about }) => `<!DOCTYPE html>
 <p>${safe(about)}, saved on ${safe(day)}.</p>
 <p>To get them back, on this phone or another one:</p>
 <ol>
-<li>Open <a href="${safe(address)}">Mega Scanner 9000</a>.</li>
+<li>Open <a href="${safe(address)}">Mega Scanner</a>.</li>
 <li>Tap Cards, then Backup, then Load a backup.</li>
 <li>Choose this file.</li>
 </ol>

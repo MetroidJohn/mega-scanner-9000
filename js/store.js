@@ -1,4 +1,4 @@
-// Mega Scanner 9000 began as the beta of Binder Scanner (github.com/MetroidJohn/mtg-binder-scanner). Both are at metroidjohn.github.io,
+// Mega Scanner began as the beta of Binder Scanner (github.com/MetroidJohn/mtg-binder-scanner). Both are at metroidjohn.github.io,
 // where they could see each other's data, so each has databases and settings of its own. These have kept the name from back then,
 // because the cards scanned with the beta are in them.
 const NAME = 'beta', PRE = 'beta:';

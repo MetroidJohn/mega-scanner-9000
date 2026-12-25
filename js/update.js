@@ -8,7 +8,9 @@ export async function keepFresh(calm) {
   let looked = Date.now(), going = false;
   // On the first visit there is nothing to switch from.
   sw.addEventListener('controllerchange', () => { if (had && going) location.reload(); });
-  const reg = await sw.register('sw.js'), turn = () => {
+  const reg = await sw.register('sw.js');
+  if (!reg) return; // some browsers have it switched off
+  const turn = () => {
     if (!reg.waiting || !had || going || !calm() || (!document.hidden && performance.now() - began > 2e4)) return;
     going = true; reg.waiting.postMessage('switch');
   };

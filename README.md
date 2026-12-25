@@ -1,4 +1,4 @@
-# Official MetroidJohn's Mega Scanner 9000
+# MetroidJohn Mega Scanner
 
 Take a photo of a page of your Magic: The Gathering binder, and this app knows every card on it. It keeps your collection, with prices in Canadian dollars. It runs in the browser of your phone: https://metroidjohn.github.io/mega-scanner-9000/
 
@@ -43,7 +43,9 @@ The Actions of this repository prepare what the app reads, each in a branch of i
 - `prices`: the lowest TCGplayer listing of each card and the usual price of every sealed box, once a day, by `tools/lowest_prices.py`.
 - `lists`: which product lists of each shop hold its Magic boxes and decks, once a day, by `tools/find_lists.mjs`.
 
-Box Search finds the cheapest sealed box or Commander deck of a set, delivered to Ontario. It reads only shops that publish their lists for other pages and whose terms allow it, and links to the others. Prices are a guide. This project is not affiliated with Wizards of the Coast, Scryfall or any store.
+Box Search finds the cheapest sealed box or Commander deck of a set, delivered to Ontario. It reads only shops that publish their lists for other pages and whose terms allow it, and links to the others. Prices are a guide.
+
+MetroidJohn Mega Scanner is unofficial Fan Content permitted under the [Fan Content Policy](https://company.wizards.com/en/legal/fancontentpolicy). Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC. It is not affiliated with Scryfall or any store either.
 
 ## Running it
 
