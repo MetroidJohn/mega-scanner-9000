@@ -1308,7 +1308,7 @@ async function useSet(full) {
   await reload();
   $('setBtn').textContent = full.name; $('pick').disabled = !!testing;
   if (testing) $('camText').textContent = 'Scanning is off during the test.';
-  else if (!cameraOn()) { $('camText').textContent = 'Fit the page in the grid, with the phone flat above it. Tilt it slightly if you see glare. If the phone\u2019s shadow falls on the page, turn on the flashlight.'; $('camStart').hidden = false; }
+  else if (!cameraOn()) { $('camText').textContent = 'Fit the page in the grid with the phone flat above it.'; $('camStart').hidden = false; }
   $('scope').firstChild.hidden = any; if (any) await showEverything(true, shelfOpen);
   drawScans(); drawCards(); refreshPrices(); if (!any) pointBoxes(full.name);
   priceGuests([...guests.values()].filter(c => owned.has(c.id))).then(drawScans);
