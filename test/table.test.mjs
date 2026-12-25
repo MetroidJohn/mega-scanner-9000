@@ -61,15 +61,18 @@ rule('over a long row and back', () => { const cards = deck(14, i => [i * 80, 0]
 rule('away from all cards and back, even much later', () => { const cards = deck(6); each(play(cards, { secs: 14, view: t => ({ x: t > 3 && t < 11 ? 2000 : 0, r: t >= 11 ? 1 : 0 }) }), cards); });
 rule('one card alone, the phone moves away and back', () => { const cards = deck(1, () => [0, 0]); each(play(cards, { secs: 12, view: t => ({ x: t > 3 && t < 9 ? 1500 : 0 }) }), cards); });
 rule('a jump away from one card on a table without any marks: in doubt it is the same card', () => { const cards = deck(1, () => [0, 0]); each(play(cards, { secs: 12, plain: true, view: t => ({ x: t > 3 && t < 9 ? 1500 : 0 }) }), cards); });
-rule('but a hand that takes it away is seen, and then it counts again', () => { const [c] = deck(1, () => [0, 0]); assert.equal(play([{ ...c, to: 3.5 }, { ...c, x: 12, from: 8 }], { secs: 12, plain: true, hidden: (o, t) => t > 3 && t < 4 }).counted.length, 2); });
+rule('but a hand that takes it away is seen, and then it counts again', () => { const [c] = deck(1, () => [0, 0]); assert.equal(play([{ ...c, to: 3.5 }, { ...c, x: 12, from: 9 }], { secs: 13, plain: true, hidden: (o, t) => t > 3 && t < 4 }).counted.length, 2); });
 rule('two copies side by side count twice, also a third one later', () => {
   const cards = deck(4); cards[1].face = cards[0].face; cards[1].name = cards[0].name; const late = { x: -78, y: 104, t: 1, face: cards[0].face, name: cards[0].name, from: 3 };
   const r = play([...cards, late], { secs: 7 }); assert.equal(times(r, cards[0].name), 3); each(r, cards.slice(2));
 });
 rule('taken away for a second: the same card', () => { const cards = deck(5), c = cards[2]; each(play([...cards.filter(o => o !== c), { ...c, to: 3 }, { ...c, x: c.x + 4, from: 4 }], { secs: 8 }), cards); });
-rule('taken away for four seconds and put back: counts again', () => {
-  const cards = deck(5), c = cards[2], r = play([...cards.filter(o => o !== c), { ...c, to: 3 }, { ...c, from: 7 }], { secs: 11 }); assert.equal(times(r, c.name), 2); each(r, cards.filter(o => o !== c));
-  const one = deck(1, () => [0, 0]), s = play([{ ...one[0], to: 3 }, { ...one[0], x: 15, from: 7 }], { secs: 11 }); assert.equal(times(s, one[0].name), 2);
+rule('taken away for five seconds and put back: counts again', () => {
+  const cards = deck(5), c = cards[2], r = play([...cards.filter(o => o !== c), { ...c, to: 3 }, { ...c, from: 8 }], { secs: 12 }); assert.equal(times(r, c.name), 2); each(r, cards.filter(o => o !== c));
+  const one = deck(1, () => [0, 0]), s = play([{ ...one[0], to: 3 }, { ...one[0], x: 15, from: 8 }], { secs: 12 }); assert.equal(times(s, one[0].name), 2);
+});
+rule('picked up for up to four seconds, and laid down somewhere else: the same card', () => {
+  for (const away of [3, 3.6, 3.9]) for (const [x, y, turn] of [[170, 30, 1], [15, 0, 0], [90, -60, 2]]) { const cards = deck(5), c = cards[2]; each(play([...cards.filter(o => o !== c), { ...c, to: 3 }, { ...c, x: c.x + x, y: c.y + y, t: c.t + turn, from: 3 + away }], { secs: 10 }), cards); }
 });
 rule('under a hand for six seconds: not gone', () => { const cards = deck(5), c = cards[2]; each(play(cards, { secs: 12, hidden: (o, t) => o === c && t > 3 && t < 9 }), cards); });
 rule('not found for five seconds although it is there', () => { const cards = deck(5), c = cards[2]; each(play(cards, { secs: 12, missed: (o, t) => o === c && t > 3 && t < 8 }), cards); });
@@ -92,6 +95,6 @@ rule('a quick jump to other cards and back, with a card that seemed upside down'
 });
 rule('the table around a card tells a hand from an empty place', () => {
   const a = Float32Array.from({ length: 60 }, () => rnd()), lit = a.map((v, i) => i % 3 ? v : v + .3), hand = a.map((v, i) => i < 24 ? v + .8 : v), few = a.map((v, i) => i < 48 ? NaN : v);
-  assert.equal(unchanged(a, a), 1); assert.equal(unchanged(a, lit), 1); assert.ok(unchanged(a, hand) <= .75); assert.equal(unchanged(few, a), -1); assert.ok(GONE >= 2000 && GONE <= 3000);
+  assert.equal(unchanged(a, a), 1); assert.equal(unchanged(a, lit), 1); assert.ok(unchanged(a, hand) <= .75); assert.equal(unchanged(few, a), -1); assert.equal(GONE, 4000, 'as MetroidJohn wants it: long enough to pick a card up and put it down elsewhere');
 });
 rule('a card is known again upside down', () => { const f = print(); assert.ok(alike(f, again(f)).same > .8); const x = alike(f, over(f)); assert.ok(x.over && x.same > .99); assert.ok(alike(f, print()).same < .4); });

@@ -5,7 +5,7 @@
 //     looked at, and also when the phone shakes, turns, rises, or moves away and comes back.
 //  2. The same card at another place is another copy, if both were in the picture at the same time, or if the first one's place is far enough away.
 //     If the first one is not in its place any more, it was pushed there, and is not counted again.
-//  3. A card can count again once it has been GONE for 3 seconds: its place was in the picture, plainly to be seen, and the card was not in it. What was
+//  3. A card can count again once it has been GONE for 4 seconds: its place was in the picture, plainly to be seen, and the card was not in it. What was
 //     out of the picture, under a hand, or merely not found, is not gone. The table around the place tells which: a hand that hides a whole card hides
 //     some of the table next to it too, but where a card was taken away, that looks as before.
 //  4. If another card lies in its place, that one is new, and the old one is as good as taken away.
@@ -24,7 +24,7 @@
 import { between, fitView, firstView, onTable, outline, see, shared, wrap, area } from './view.js';
 import { alike, upside } from './outline.js';
 
-export const GONE = 3000, FOCAL = .78;                // ms; and what a phone's camera has, as a part of the picture's longer side
+export const GONE = 4000, FOCAL = .78;                // ms; and what a phone's camera has, as a part of the picture's longer side
 const NEAR = 14, WIDE = 42, TURN = .3;                // how far from its place a card may seem to be, in mm and radians; wide: if it looks the same
 const LIKE = .5, TWIN = .62;                          // how alike two pictures of one card mostly are; and no two different ones (measured on films: .15 is usual, .61 was the most)
 const LAP = 58;                                       // closer than this, one card covers much of the other
