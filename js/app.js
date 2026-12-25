@@ -898,7 +898,7 @@ function shopsFor(c) {
   const start = async () => {
     busy = true; failed = false; answers = null; draw(); let some = null;
     const slow = setTimeout(() => { if (some?.length) { answers = some; draw(); } }, 4e3);
-    try { answers = await askShops({ name: c.name, num: c.num, code: c.set || home.code, set: home.name, main: home.part ? c.main : mainOf(home, c) }, l => { some = [...l]; }); } catch { failed = true; } finally { clearTimeout(slow); busy = false; draw(); }
+    try { answers = await askShops({ name: c.name, num: c.num, code: c.set || home.code, set: home.name, main: home.part ? c.main : mainOf(home, c), tcg: [usdOf(c)[2]] }, l => { some = [...l]; }); } catch { failed = true; } finally { clearTimeout(slow); busy = false; draw(); }
   };
   draw();
   if (window.IntersectionObserver) { const eye = new IntersectionObserver(([e]) => { if (e.isIntersecting) { eye.disconnect(); start(); } }, { root: dlg, rootMargin: '120px' }); eye.observe(box); } else start();
@@ -1711,7 +1711,7 @@ if ($('boxes')) { // Missing for a few minutes after an update, if the phone sti
   $('boxRefresh').onclick = () => openBoxes(true);
   $('boxKind').onclick = e => { if (e.target.dataset.k) { showKind(e.target.dataset.k); openBoxes(); } };
   // A tap that lands just after new prices came in was meant for what was there before.
-  $('boxList').addEventListener('click', e => { if (Date.now() - moved < 500) { e.preventDefault(); e.stopPropagation(); } }, true);
+  $('boxList').addEventListener('click', e => { if (boxKind !== 'cards' && Date.now() - moved < 500) { e.preventDefault(); e.stopPropagation(); } }, true);
   const back = () => { if (!document.hidden && !$('boxes').hidden) openBoxes(); };
   document.addEventListener('visibilitychange', back); addEventListener('online', back);
 }

@@ -1,7 +1,8 @@
 // Single cards at Canadian shops, live: who has a card, in which condition, and for how much.
 //
 //   ask(card, onAnswer)  asks the shops for this very printing. card: { name, num, code, set }, code and set as Scryfall has them, and main: false if it is
-//                        a special version of a card that the set also has as an ordinary one, if that is known. Resolves to one
+//                        a special version of a card that the set also has as an ordinary one, if that is known, tcg: its numbers at TCGplayer, as
+//                        some shops have them in their addresses. Resolves to one
 //                        answer per shop, { shop, listed, failed, offers: [{ foil, grade, price, stock, url }] }. onAnswer(answers so far) after each
 //   compare(answers, foil)  puts them in order for one finish, by the price with shipping: { here, played, gone, none, quiet }
 //   CARD_SHOPS           the shops
@@ -25,6 +26,9 @@ export const CARD_SHOPS = [
   { id: 'collect', name: 'Collect-Edition', city: 'Candiac', site: 'https://collect-edition.com', ship: [[70, 3.99], [800, 9.99]] },
   { id: 'crypte', name: 'La Crypte', city: 'Saguenay', site: 'https://cryptmtg.com', ship: [[200, letter]] },
   { id: 'ea', name: 'EA Collectibles', city: 'London', site: 'https://www.eacollectibles.com', ship: [[200, parcel]] },
+  { id: 'waypoint', name: 'Waypoint Games', city: 'Hamilton', site: 'https://waypointgames.ca', ship: [[Infinity, letter]] },
+  { id: 'mmc', name: 'Magic Market Canada', city: 'Ontario', site: 'https://magicmarketcanada.com', ship: [[60, 5], [200, parcel]] },
+  { id: 'caster', name: 'Card Caster', city: 'Blainville', site: 'https://www.cardcastergames.com', ship: [[80, 4.99], [Infinity, 9.99]] },
 ];
 // The price with shipping, and whether that is known: { total, about, free }
 export function shipped(shop, price) {
@@ -34,8 +38,10 @@ export function shipped(shop, price) {
 // More shops with single cards that are only linked, besides those of Box Search (LINKS in boxshops.js): their terms do not allow automated reading, or
 // they have no pages that could be read. By region, as [name, city, the address of a search].
 export const CARD_LINKS = {
-  Ontario: [['Black Rose Hobbies', 'Toronto', 'https://blackrosehobbies.com/search?q='], ['MTG North', 'Goderich', 'https://www.mtgnorth.ca/products/search?q='], ['The Mana Lounge', 'London', 'https://www.manalounge.ca/search?q=']],
-  'The rest of Canada': [['The Comic Hunter', 'Moncton', 'https://www.comichunter.net/products/search?q='], ['TKO Toy Co', '', 'https://tkotoyco.com/search?q=']],
+  Ontario: [['Black Rose Hobbies', 'Toronto', 'https://blackrosehobbies.com/search?q='], ['Dark Fox TCG', 'Hamilton (singles over $20 ship free)', 'https://www.darkfoxtcg.com/search?q='], ['Event Horizon Hobbies', 'Midland', 'https://www.eventhorizonhobbies.com/search?q='],
+    ['L.A. Mood', 'London', 'https://lamoodcomics.ca/search?q='], ['MTG North', 'Goderich', 'https://www.mtgnorth.ca/products/search?q='], ['Red Dragon', 'Ottawa', 'https://red-dragon.ca/search?q='], ['The Mana Lounge', 'London', 'https://www.manalounge.ca/search?q=']],
+  Québec: [['Cartes Leo', 'Lachute (singles over $30 ship free)', 'https://cartesleo.ca/search?q='], ['Jeux 3 Dragons', 'Sainte-Thérèse', 'https://www.3dragons.ca/search?q='], ['Kingdom of the Titans', 'Chicoutimi (singles over $25 ship free)', 'https://kingdomtitans.cards/search?q=']],
+  'The rest of Canada': [['HFX Games', 'Dartmouth', 'https://hfxgames.com/search?q='], ['The Comic Hunter', 'Moncton', 'https://www.comichunter.net/products/search?q='], ['TKO Toy Co', '', 'https://tkotoyco.com/search?q=']],
 };
 const HOME = 'https://raw.githubusercontent.com/MetroidJohn/mega-scanner-9000/cards/';
 
@@ -50,7 +56,7 @@ export const bucket = (key, files) => { let h = 0x811c9dc5; for (let i = 0; i < 
 const plain = n => String(n).toLowerCase().replace(/^0+(?=.)/, ''), whole = s => s.replace(/(\d)-000(?!\d)/g, '$1000'); // "Warhammer 40,000"
 // What shops go by for a printing: { n: its number, codes: what they call its set, from: the set that a card of The List is from, only: a word that has to
 // be on the page, marked: "192p", which says the same }. On Scryfall, #192p of a set's promos is from a promo pack and #192s from a prerelease, and The List numbers its cards "DIS-171".
-const CODES = { nem: ['nms'] }, PACK = /promo.?pack/i, EARLY = /pre-?release|\bpre-\d/i;
+const CODES = { nem: ['nms'], mp2: ['mps2'], h09: ['pds'], pd3: ['grv'], gk1: ['gr1'], e01: ['ac2'], pelp: ['euro'], pgru: ['gur'], palp: ['apac'], pmps: ['prem'] }, PACK = /promo.?pack/i, EARLY = /pre-?release|\bpre-\d/i;
 function wanted({ code, num }) {
   const list = code === 'plst' && /^(\w+)-(.+)$/.exec(num), promo = /^p(\w{3,4})$/.exec(code)?.[1], kind = promo && /\d([ps])$/.exec(num)?.[1];
   return { n: plain(slug(list ? list[2] : kind ? num.slice(0, -1) : num)), codes: [code, ...list ? ['list'] : [], ...kind === 'p' ? [`pp${promo}`, promo] : kind === 's' ? ['pre', promo] : [], ...CODES[code] || []],
@@ -60,13 +66,20 @@ const words = s => whole(s).split('-').filter(w => w && !/^(the|of|and|in|a)$/.t
 export function pagesFor(card, pages) {
   const key = keyOf(card.name), back = slug(card.name.split(' // ')[1] || ''), set = slug(card.set), want = wanted(card), { n } = want, codes = `(?:${want.codes.filter(c => c !== 'pre').join('|')})`, code = new RegExp(`(?:^|-)${codes}-0*${n}${want.only ? '[ps]?' : ''}(?:-|$)`), turned = new RegExp(`(?:^|-)0*${n}-${codes}$`);
   const rate = page => {
-    let s = page.replace(/^\//, ''), foil = null; if (card.code !== 'plst' && /(^|-)list(-reprints)?$/.test(s)) return { points: 0 }; // The List has cards of all sets
+    let s = page.replace(/^\//, ''), foil = null;
+    // "machine-over-matter-the-brothers-war-452639" ends in TCGplayer's number of this printing. A second page of the same card gets the next number
+    // from Shopify, 452640, which at TCGplayer is another card. A year belongs to the set: "magic-2015"
+    const id = /-(\d{4,6})$/.exec(s)?.[1];
+    if (id && card.tcg?.some(t => t && id - t >= 0 && id - t < 3)) return { foil: /(^|-)foil-/.test(s) || foil, points: 110 };
+    if (id && !/^(19|20)\d\d$/.test(id) && !code.test(s)) s = s.slice(0, -id.length - 1);
+    if (card.code !== 'plst' && /(^|-)list(-reprints)?$/.test(s)) return { points: 0 }; // The List has cards of all sets
     if (back && s.startsWith(`${back}-`)) s = s.slice(back.length + 1);
     if (/(^|-)non-foil(-\d)?$/.test(s)) foil = false; else if (/-foil(-\d)?$/.test(s)) foil = true; s = s.replace(/-?(non-)?foil(-\d)?$/, '');
+    if (/(^|-)foil-/.test(s)) foil ??= true; // "surge-foil-msc-41", next to "msc-41" with the regular card
     if (code.test(s)) return { foil: foil ?? false, points: 100 }; if (turned.test(s)) return { foil, points: 100 }; 
     if (s === card.code) return { foil, points: card.main === false ? 0 : 85 }; // "faerie-noble-hml"
     const at = [s, s.replace(/-\d$/, '')].find(v => v.endsWith(set)); let rest, points;
-    if (at != null) { rest = at.slice(0, -set.length); points = 60; } else {
+    if (at != null) { rest = at.slice(0, -set.length).replace(/(^|-)modern-horizons-\d-$/, ''); points = 60; } else { // "modern-horizons-3-special-guests"
       // Not every shop has the set under the same name: "Innistrad: Midnight Hunt Commander" is "Midnight Hunt Commander" on Scryfall
       const mine = words(set), theirs = new Set(words(s)), both = mine.filter(w => theirs.has(w)).length / mine.length;
       if (both < .6) return { points: 0 }; rest = words(s).filter(w => !mine.includes(w)).join('-'); points = 20 * both;
@@ -88,14 +101,20 @@ export function readSku(sku) {
   if ((m = /^SIN-MTG-(\w+)-(.+)-([A-Z]{3})-[A-Z]+-([A-Z]+)$/.exec(sku))) return { code: m[1], num: m[2], english: m[3] === 'ENG', foil: m[4] !== 'NF' };
   if ((m = /^MTG-(\w+)-(.+?)(-F)?-[A-Z0-9]{10}-\d$/.exec(sku))) return { code: m[1], num: m[2], foil: !!m[3], english: true };
   if ((m = /^M-\w+-\w+-(.+?)-(NF|[A-Z]{2})-([A-Z]{2})-[A-Z]{2}$/.exec(sku))) return { code: null, num: m[1], foil: m[2] !== 'NF', english: m[3] === 'EN' };
-  if ((m = /^(\w+)-(.+?)-([A-Z]{2})-(NF|[A-Z]{2})-\d+$/.exec(sku))) return { code: m[1], num: m[2], foil: m[4] !== 'NF', english: m[3] === 'EN' };
+  if ((m = /^(?:MTG-)?(\w+)-(.+?)-([A-Z]{2})-(NF|[A-Z]{2})-\d+$/.exec(sku))) return { code: m[1], num: m[2], foil: m[4] !== 'NF', english: m[3] === 'EN' };
   return null;
+}
+// Two shops have only TCGplayer's number of the variant there. Their titles say which printing it is: "Machine Over Matter [BRO - 57]", "Silence (1445) [SLD]"
+const finish = s => /\bnon[- ]?foil\b|\bnormal\b/i.test(s) ? false : /\bfoil\b/i.test(s) ? true : null;
+export function readTitle(title, variant) {
+  const m = /\[([A-Z0-9]{2,6})(?: - ([^[\]]+))?\]$/.exec(title), num = m && (m[2] ?? /\((\d+[a-z]?)\)/.exec(title)?.[1]);
+  return num ? { code: m[1], num, foil: finish(variant) ?? !!finish(title), english: true } : null;
 }
 const GRADES = [[/near ?mint|\bnm\b/i, 'Near mint'], [/light|slight|\blp\b|\bsp\b/i, 'Lightly played'], [/moderate|\bmp\b/i, 'Moderately played'], [/heav|\bhp\b/i, 'Heavily played'], [/damag|\bdm\b|poor/i, 'Damaged'], [/play|\bpl\b/i, 'Played']];
 const FOREIGN = /french|fran[cç]ais|japan|german|allemand|italian|spanish|portug|russian|chinese|korean/i;
 // The offers on a product page for this printing, or null if it is another one
 export function readProduct(p, card, page) {
-  const all = p.variants.map(v => ({ v, code: readSku(v.sku) })), known = all.filter(x => x.code), want = wanted(card), about = `${p.title} ${page.handle} ${p.variants[0]?.sku}`;
+  const all = p.variants.map(v => ({ v, code: readSku(v.sku) ?? readTitle(p.title, v.title) })), known = all.filter(x => x.code), want = wanted(card), about = `${p.title} ${page.handle} ${p.variants[0]?.sku}`;
   // Promos are kept apart from the ordinary cards with the same number
   if (want.only ? !want.only.test(about) && !new RegExp(`\\b0*${want.marked}\\b`, 'i').test(about) && !(want.only === PACK && known.some(x => x.code.code?.toLowerCase().startsWith('pp'))) : !/promo/i.test(card.set) && (PACK.test(about) || EARLY.test(about))) return null;
   const right = ({ code, num }) => {

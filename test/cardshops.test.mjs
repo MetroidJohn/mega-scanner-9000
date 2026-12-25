@@ -34,6 +34,13 @@ test('The List, promos, special guests, and pages with nothing but the code of t
   assert.ok(fits(card('Mana Geyser', '1821', 'sld', 'Secret Lair Drop'), 'rainbow-foil-secret-lair-drop-series', 'Mana Geyser (Rainbow Foil) [Secret Lair Drop Series]', 'SLD-1821-RAINBOW-EN-FO-1'));
   const noble = card('Faerie Noble', '86', 'hml', 'Homelands'); assert.ok(fits(noble, 'hml', 'Faerie Noble (HML)', '123')); assert.ok(!fits({ ...noble, main: false }, 'hml', 'Faerie Noble (HML)', '123'));
 });
+test('shops that go by the number at TCGplayer, and say the printing in the title', () => {
+  const c = { ...card('Machine Over Matter', '57', 'bro', "The Brothers' War"), tcg: [452639] }, p = title => ({ title, variants: [{ title: 'Near Mint / English / Normal', price: 45, available: true, sku: '7223399' }, { title: 'Near Mint / English / Foil', price: 60, available: false, sku: '7223400' }, { title: 'Near Mint / Japanese / Normal', price: 30, available: true, sku: '7223401' }] });
+  const l = pagesFor(c, ['the-brothers-war-452639', 'the-brothers-war-452712', 'bro-57', 'magic-2015']); assert.deepEqual(l.slice(0, 2).map(x => x.handle), ['machine-over-matter-the-brothers-war-452639', 'machine-over-matter-bro-57']);
+  assert.deepEqual(readProduct(p('Machine Over Matter [BRO - 57]'), c, l[0]).map(o => [o.foil, o.price, o.stock]), [[false, .45, true], [true, .6, false]]); assert.equal(readProduct(p('Machine Over Matter [BRO - 157]'), c, l[0]), null); assert.equal(readProduct(p('Machine Over Matter [BRR - 57]'), c, l[0]), null);
+  const core = card('Shivan Dragon', '281', 'm15', 'Magic 2015'); assert.equal(pagesFor(core, ['magic-2015'])[0]?.handle, 'shivan-dragon-magic-2015');
+  assert.deepEqual(pagesFor(card('Forest', '41', 'msc', 'Marvel Super Heroes Commander'), ['surge-foil-msc-41', 'msc-41']).map(x => [x.handle, x.foil]).sort(), [['forest-msc-41', false], ['forest-surge-foil-msc-41', true]]);
+});
 test('what the code of a product says', () => {
   const is = (sku, code, num, foil, english = true) => assert.deepEqual(readSku(sku), { code, num, foil, english }, sku);
   is('TDM-355-EN-NF-1', 'TDM', '355', false); is('TDM-355-EN-FO-2', 'TDM', '355', true); is('TDM-355-FR-NF-1', 'TDM', '355', false, false); is('MOM-92//92-EN-NF-1', 'MOM', '92//92', false);

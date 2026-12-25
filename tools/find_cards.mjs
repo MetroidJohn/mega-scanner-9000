@@ -66,9 +66,9 @@ export function indexNames(names, special = []) {
 // ---------- titles ----------
 // "Riling Dawnbreaker (Showcase) (TDM-292) [Tarkir: Dragonstorm] Foil", "Bribery (SLD-1786) - rare", "Hunting Drake (42) (LIST)", "Suspend [448]
 // [Extended Art] [Modern Horizons 2] [Foil]"
-const KIND = /^#?\d+[a-z]?$|^\w+-[A-Z]*\d+$|\b(foil|holo|holofoil|etched|ink|stamped)\b|^(null|borderless|showcase|extended art|full art|retro frame|japanese)$/i;
+const KIND = /^#?\d+[a-z]?$|^\w+-[A-Z]*\d+$|\b(foil|holo|holofoil|etched|ink|stamped)\b|^(null|borderless|showcase|extended art|full art|retro frame|japanese)$|^[A-Z0-9]{2,6} - /i;
 export const setIn = title => [...title.matchAll(/\[([^[\]]+)\]/g)].map(m => m[1]).filter(s => !KIND.test(s)).at(-1);
-export const codeIn = title => (/\(([A-Z0-9]{2,5})&?-[^()]*\)/.exec(title) ?? /\(([A-Z0-9]{2,5})\)$/.exec(title))?.[1];
+export const codeIn = title => (/\(([A-Z0-9]{2,5})&?-[^()]*\)/.exec(title) ?? /\(([A-Z0-9]{2,5})\)$/.exec(title) ?? /\[([A-Z0-9]{2,6})(?: - [^[\]]+)?\]$/.exec(title))?.[1];
 // The card a title is about, { key, other: what else the title says }. A card with another name on it is "Donnie's Bo - Shadowspear", and one
 // in another language "Fyndhornelfen (Fyndhorn Elves)". Behind "Emblem", "Planeswalker Deck" and the like a name means no card.
 const NO_NAME = /^emblem\b|\b(tokens?|cards?|decks?|box|boosters?|bundle|kit|sleeves?|playmat|binder)\b/i;
