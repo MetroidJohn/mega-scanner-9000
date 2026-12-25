@@ -448,6 +448,8 @@ async function review(s) {
         fillIn(r, home, know);
         // Same place in the set: what you decided stays. Another place: the cards this page added are taken back first.
         if (at === s.start) for (const i of merge(s.slots, r.slots)) { const { shot, shotScore, seen } = s.slots[i]; Object.assign(r.slots[i], { shot, shotScore, seen }); }
+        // It is the same photo, so a card that was removed is not back.
+        if (at === s.start) s.slots.forEach((x, i) => { if (x.byHand === false) Object.assign(r.slots[i], { status: 'empty', card: null, byHand: false, seen: null }); });
         const was = s.slots;
         if (know.size) s.cards = [...(s.cards || []).filter(c => !know.has(c.id)), ...cardsOn(r.slots, know)];
         Object.assign(s, { slots: r.slots, start: at, startSure: true, map: r.map });
@@ -560,13 +562,13 @@ async function fixAny(s, i) {
     behind ? el('p', { className: 'note', textContent: `${front(behind)} is in the same pocket of the page you scanned next, so this pocket counts as empty. If you have a second one here, tap it below.` }) : null, list, el('div', { className: 'row' }, search), ...(sure ? [tcgplayer(c), store(c), games401(c)] : []));
 }
 
-function counts(c, again) {
+function counts(c, again, whole = false) {
   const box = el('div'), draw = () => {
     const o = owned.get(c.id) || { n: 0, f: 0 };
     const line = (name, key) => el('div', { className: 'step' }, name, el('div', {},
       el('button', { textContent: '−', ariaLabel: `One less ${name}`, disabled: !o[key], onclick: () => change(key, -1) }), el('output', { textContent: o[key] }), el('button', { textContent: '+', ariaLabel: `One more ${name}`, onclick: () => change(key, 1) })));
     box.replaceChildren(...(foilOnly(c) ? [] : [line('Regular', 'n')]), ...(c.finishes.some(f => f !== 'nonfoil') ? [line('Foil', 'f')] : []),
-      ...(o.n && !o.f && c.finishes.includes('foil') ? [el('button', { textContent: 'It is a foil', onclick: async () => { await setCount(c, o.n - 1, 1); draw(); drawCards(); } })] : []), ...(o.n + o.f ? [folderButton(c, again)] : []));
+      ...(o.n && !o.f && c.finishes.includes('foil') ? [el('button', { textContent: 'It is a foil', onclick: async () => { await setCount(c, o.n - 1, 1); draw(); drawCards(); } })] : []), ...(o.n + o.f ? [folderButton(c, again, whole)] : []));
   };
   const change = async (k, d) => { const o = { n: 0, f: 0, ...owned.get(c.id) }; o[k] += d; await setCount(c, o.n, o.f); draw(); drawCards(); };
   draw(); return box;
@@ -853,7 +855,7 @@ function photo({ s, i, q }, card) {
 function openCard(c, place) {
   const o = owned.get(c.id);
   show(`#${c.num} ${c.name}`, null, everything || place ? el('p', { className: 'note', textContent: [everything && homeOf(c).name, place?.text].filter(Boolean).join('. ') }) : null,
-    ...(place?.s ? [el('div', { className: 'pair both' }, photo(place, c), el('div', { className: 'tile' }, pic(c), el('b', { textContent: 'Official picture' }))), counts(c, () => openCard(c, place))] : [el('div', { className: 'pair' }, el('div', { style: 'flex:none;width:38%', className: 'tile' }, pic(c)), counts(c, () => openCard(c, place)))]),
+    ...(place?.s ? [el('div', { className: 'pair both' }, photo(place, c), el('div', { className: 'tile' }, pic(c), el('b', { textContent: 'Official picture' }))), counts(c, () => openCard(c, place), true)] : [el('div', { className: 'pair' }, el('div', { style: 'flex:none;width:38%', className: 'tile' }, pic(c)), counts(c, () => openCard(c, place), true))]),
     o && !place?.s ? el('p', { className: 'note', textContent: `No photo of yours yet. Scan ${place ? 'this page again' : 'the page it is on'} to see it here.` }) : null, tcgplayer(c), store(c), games401(c));
 }
 function tile(c, place) {
@@ -876,9 +878,10 @@ function keepFolders(list) {
 }
 const folderCards = f => { const mine = new Map(library.sets.flatMap(s => s.cards.filter(total)).map(c => [c.id, c])); return f.cards.map(id => mine.get(id)).filter(Boolean); };
 // On a card: the button, and which folders it is in.
-function folderButton(c, again) {
+// With `whole`, for the card itself and not for a pocket, also the button to remove it.
+function folderButton(c, again, whole) {
   const on = shelf.holding(folders, c.id);
-  return el('div', { className: 'infolder' }, el('button', { className: 'fi', textContent: on.length ? 'Folders' : 'Add to folder', onclick: () => toFolder([c], again) }), on.length ? el('p', { className: 'note', textContent: `In ${on.map(f => f.name).join(', ')}` }) : null);
+  return el('div', { className: 'infolder' }, el('div', { className: 'row' }, el('button', { className: 'fi', textContent: on.length ? 'Folders' : 'Add to folder', onclick: () => toFolder([c], again) }), whole ? el('button', { className: 'ti', textContent: 'Remove card', onclick: () => removeCards([c], again) }) : null), on.length ? el('p', { className: 'note', textContent: `In ${on.map(f => f.name).join(', ')}` }) : null);
 }
 // Asks for the folder, for one card or many. A single card can be in several, so there a tap puts it in or takes it out, and you stay here.
 function toFolder(cards, back = null, after = () => {}) {
@@ -933,9 +936,42 @@ function drawPicks() {
   for (const id of picked.keys()) if (!owned.has(id)) picked.delete(id);
   const n = picked.size, inside = shelfOpen && folders.find(f => f.id === folder);
   $('picks').hidden = !n || $('cards').hidden; document.body.classList.toggle('picking', !$('picks').hidden);
-  $('picks').firstChild.textContent = `${n} selected`; $('pickOut').hidden = !inside || !inside.cards.some(id => picked.has(id));
+  $('picks').querySelector('b').textContent = `${n} selected`; $('pickOut').hidden = !inside || !inside.cards.some(id => picked.has(id)); $('pickGone').textContent = inside ? 'Remove' : n === 1 ? 'Remove card' : 'Remove cards';
 }
 function pickNone() { picked.clear(); drawPicks(); for (const e of $('list').querySelectorAll('.picked')) e.classList.remove('picked'); }
+
+// ---------- removing cards ----------
+// All copies of these cards go, for example because you traded them away. The pockets that held them are empty from then on (`byHand: false`, see
+// pages.js), and a page with nothing left on it goes too.
+const discard = cards => inTurn(() => together(async () => {
+  const ids = new Set(cards.map(c => c.id)), places = new Map(cards.map(c => [c.set || homeOf(c).code, null]));
+  for (const code of places.keys()) places.set(code, new Set(((code === set.code ? set : await setOf(code))?.cards || []).flatMap((c, i) => ids.has(c.id) ? [i] : [])));
+  const gone = (page, at) => typeof at === 'string' ? ids.has(at) : at != null && !!places.get(page.set)?.has(at);
+  for (const page of [...scans, ...others]) {
+    let any = false;
+    for (const x of page.slots) {
+      if (gone(page, x.added)) { x.added = null; delete x.one; any = true; }
+      if (x.status === 'sure' && gone(page, x.card)) { Object.assign(x, { status: 'empty', card: null, byHand: false, seen: null, behind: null, others: undefined }); delete x.shot; any = true; }
+    }
+    if (any && page.slots.some(x => x.status === 'sure' || x.status === 'check')) await put('scans', page);
+    else if (any) { scans = scans.filter(o => o !== page); others = others.filter(o => o !== page); await del('scans', page.id); }
+  }
+  for (const c of cards) await setCount(c, 0, 0);
+}));
+// Asks first, because the only way back is to scan them again. `inside`: the folder that is open, because maybe you only meant that one.
+function removeCards(cards, back = null, inside = null) {
+  const n = cards.length, one = n === 1, copies = cards.reduce((t, c) => t + total(c), 0), it = one ? 'it' : 'them', names = cards.slice(0, 8).map(c => front(c) + (total(c) > 1 ? ` (${total(c)} copies)` : ''));
+  const go = () => discard(cards).then(() => { keepFolders(shelf.leave(folders, cards.map(c => c.id))); dlg.close(); drawScans(); drawCards(); toast(`${one ? front(cards[0]) : many(n, 'card')} removed.`); }).catch(e => toast(e.message));
+  show(one ? `Remove ${front(cards[0])}?` : `Remove ${n} cards?`, back,
+    el('p', { textContent: `${copies > n ? `${one && copies === 2 ? 'Both' : `All ${copies}`} copies leave` : one ? 'It leaves' : 'They leave'} your collection, your folders and your scanned pages. If you scan ${it} again, ${one ? 'it comes' : 'they come'} back.` }),
+    copies > n ? el('p', { className: 'note', textContent: 'To remove only one copy, open the card and tap \u2212.' }) : null,
+    one ? null : el('p', { className: 'note', textContent: names.join(', ') + (n > names.length ? ` and ${n - names.length} more` : '') }),
+    el('div', { className: 'row' }, el('button', { className: 'primary', textContent: `Remove ${it}`, onclick: go }), inside ? el('button', { textContent: `Only out of ${inside.name}`, onclick: () => { dlg.close(); outOf(inside, cards.map(c => c.id)); } }) : null, el('button', { textContent: `Keep ${it}`, onclick: () => back ? back() : dlg.close() })));
+}
+function outOf(f, ids) {
+  const out = f.cards.filter(id => ids.includes(id));
+  if (out.length && keepFolders(shelf.takeOut(folders, f.id, out))) { pickNone(); toast(`${many(out.length, 'card')} taken out of ${f.name}.`); drawCards(); }
+}
 
 // What the search needs to know of your copies.
 const mineOf = c => { const o = owned.get(c.id); return { n: o?.n || 0, f: o?.f || 0, usd: usdOf(c)[o && !o.n ? 1 : 0] ?? null, cad: price(c) }; };
@@ -1352,7 +1388,9 @@ $('pickEnd').onclick = pickNone;
 // Selects all cards of the list, for example all that a search found, or if they are, none of them.
 $('pickAll').onclick = () => { const mine = shown.filter(total), all = mine.every(c => picked.has(c.id)); for (const c of mine) all ? picked.delete(c.id) : picked.set(c.id, c); drawPicks(); drawCards(); };
 $('pickInto').onclick = () => toFolder([...picked.values()], null, pickNone);
-$('pickOut').onclick = () => { const f = folders.find(f => f.id === folder), out = f?.cards.filter(id => picked.has(id)) || []; if (out.length && keepFolders(shelf.takeOut(folders, f.id, out))) { pickNone(); toast(`${many(out.length, 'card')} taken out of ${f.name}.`); drawCards(); } }; 
+const openFolder = () => shelfOpen && folders.find(f => f.id === folder) || null;
+$('pickOut').onclick = () => { const f = openFolder(); if (f) outOf(f, [...picked.keys()]); };
+$('pickGone').onclick = () => removeCards([...picked.values()], null, openFolder()); 
 // Names are looked up letter by letter. A search in Scryfall's way waits for a short pause, so that half-typed words do not count.
 let pause;
 $('find').oninput = () => { clearTimeout(pause); if (isSearch($('find').value)) pause = setTimeout(drawCards, 350); else drawCards(); };

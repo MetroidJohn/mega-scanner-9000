@@ -12,6 +12,8 @@ Take a photo of a page of your Magic: The Gathering binder, and this app knows e
 
 Cards can go into folders, like "To trade" or a deck you are building: right after a picture with the button that appears, from the list with the squares on the cards, which stay selected while you search on, or on a single card. The Folders view in the Cards tab shows them all. Folders are part of the backup (`js/folders.js`).
 
+Selected cards can also be removed, for example because you traded them away. All their copies leave the collection, the folders and the pages. If you scan them again, they come back.
+
 If your binder is sorted by number, you can also open its set. Then the app shows which cards are missing, and where to get them.
 
 Hold the phone flat above the page. Tilt it slightly if there is glare, and turn on the flashlight if the phone's shadow falls on the page.

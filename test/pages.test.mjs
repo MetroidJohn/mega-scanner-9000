@@ -64,3 +64,10 @@ test('what a binder of a set still lacks', () => {
   assert.deepEqual(at(0)([page(9, '...'), page(12, '....'), page(16, '..')]), [9, 10, 11, 16, 17], 'no basic lands, and no second version of a card');
   assert.deepEqual(at(13)([page(0, '...')]), [0, 1, 2], 'owning only another version does not fill the pocket'); assert.deepEqual(at(0, 1, 3)([], 6), [2, 4, 5], 'other page shapes');
 });
+
+test('a card that was removed is back only if the page is scanned again with it', () => {
+  const old = page(i => ({ ...good(i), added: i })); Object.assign(old[2], { status: 'empty', card: null, byHand: false, seen: null, added: null });
+  const still = page(i => good(i)); merge(old, still); assert.equal(still[2].status, 'sure'); assert.equal(still[2].card, 2); assert.equal(still[2].added ?? null, null, 'so it counts as a new copy'); assert.equal(still[3].added, 3);
+  const without = page(i => i === 2 ? read('empty', null) : good(i)); merge(old, without); assert.equal(without[2].status, 'empty'); assert.equal(without[2].card, null);
+  const other = page(i => i === 2 ? good(77) : good(i)); merge(old, other); assert.equal(other[2].card, 77);
+});

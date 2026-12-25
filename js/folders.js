@@ -19,6 +19,8 @@ export function rename(list, id, name) { const there = named(list, name); return
 export const remove = (list, id) => list.filter(f => f.id !== id);
 export const add = (list, id, cards) => change(list, id, f => ({ ...f, cards: [...new Set([...cards, ...f.cards])] }));
 export const takeOut = (list, id, cards) => change(list, id, f => ({ ...f, cards: f.cards.filter(c => !cards.includes(c)) }));
+// Out of every folder, because the card is not yours any more.
+export const leave = (list, cards) => { const gone = new Set(cards); return list.map(f => f.cards.some(c => gone.has(c)) ? { ...f, cards: f.cards.filter(c => !gone.has(c)) } : f); };
 export const holding = (list, card) => list.filter(f => f.cards.includes(card));
 // The app found out that a card is of another printing: it keeps its place in every folder.
 export const follow = (list, from, to) => list.map(f => !f.cards.includes(from) ? f : { ...f, cards: [...new Set(f.cards.map(c => c === from ? to : c))] });

@@ -1,7 +1,8 @@
 // What is known about a binder page once it has been read again or corrected by hand. Pure functions on its pockets.
 //
 // A pocket: { status: sure | check | empty | behind, card, candidates: [{ card, score }], ... } as recognize.js returns it, plus
-//   byHand  a person decided what is in it
+//   byHand  a person decided what is in it. False if they removed the card from their collection: the pocket is empty then, although
+//           its photo shows the card, and the card is back if the page is scanned again with it
 //   seen    whether the photo shows that card, if a person said so: true when they chose the card looking at the photo, false
 //           after "I have it now", when the photo still shows the empty pocket or a card behind it
 //   shot    a cut-out from an earlier, better photo of the same card, and `shotScore`, how good that was

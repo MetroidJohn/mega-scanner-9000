@@ -1,7 +1,7 @@
 // node --test test/folders.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clean, tidy, make, named, rename, remove, add, takeOut, holding, follow, join, differing } from '../js/folders.js';
+import { clean, tidy, make, named, rename, remove, add, takeOut, leave, holding, follow, join, differing } from '../js/folders.js';
 
 const say = list => list.map(f => `${f.name}: ${f.cards.join(' ')}`).join(' | ');
 test('making, filling and naming folders', () => {
@@ -18,3 +18,4 @@ test('folders of a backup', () => {
   assert.equal(differing(both, both), 0); assert.equal(differing([{ id: 'x', name: 'Trade', cards: ['c', 'a'] }, both[1]], both), 0, 'in another order'); assert.equal(differing(mine, both), 2);
 });
 test('what was saved is checked', () => { assert.deepEqual(clean(null), []); assert.deepEqual(clean([{ id: 1, name: ' A ', cards: ['x', 'x', 5] }, { name: 'no id', cards: [] }, { id: '2', name: '', cards: [] }, { id: '3', name: 'B' }, null]), [{ id: '1', name: 'A', cards: ['x'] }]); });
+test('a card that is not yours any more leaves every folder', () => { const list = [{ id: '1', name: 'A', cards: ['a', 'b', 'c'] }, { id: '2', name: 'B', cards: ['c'] }, { id: '3', name: 'C', cards: ['x'] }], left = leave(list, ['c', 'a', 'q']); assert.equal(say(left), 'A: b | B:  | C: x'); assert.equal(left[2], list[2], 'untouched ones stay as they are'); });
