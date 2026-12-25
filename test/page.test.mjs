@@ -40,3 +40,10 @@ test('names cannot break the page', async () => {
   assert.ok(odd.includes('<i style="background-image:url(&#34;https://x/a.jpg?1%22)%5C%22&#62;&#60;b&#62;&#34;)"></i>'), 'an address cannot end its style');
   assert.ok(!p.includes('<img src=x') && p.includes('&#60;img src=x&#62; &#38; &#39;R&#38;D&#39;'));
 });
+test('the cards that are missing from a set, folded away in it', async () => {
+  const lack = [{ num: '8', name: 'Dragonback Lancer', each: .37, official: 'https://cards.example/8.jpg' }, { num: '171', name: 'Barrensteppe <Siege>', each: null, official: 'https://cards.example/171.jpg', other: '324' }], sets = [{ ...SETS[0], missing: lack }, { ...SETS[1], missing: [] }], p = await page(sets), part = p.slice(p.indexOf('<details class="lack">'), p.indexOf('The version I have is #324.') + 40);
+  assert.equal(times(p, '<details class="lack">'), 1, 'only where something is missing'); assert.ok(p.indexOf('<h2>Tarkir') < p.indexOf('class="lack"') && p.indexOf('class="lack"') < p.indexOf('Bearer of Glory'), 'at the top of its own set');
+  assert.ok(part.includes('<h3>Missing cards</h3><span class="n">2 from this set</span>') && part.includes('Dragonback Lancer</span><span class="n">#8</span><span class="v">$0.37</span>') && part.includes('Barrensteppe &#60;Siege&#62;</span><span class="n">#171, I have another version</span><span class="v">No price</span>') && part.includes('The version I have is #324.'));
+  assert.equal(times(part, '<img'), 0, 'their pictures are only fetched once a card is opened'); assert.ok(p.includes('<p class="total">$5.50 <small>CAD</small></p>') && p.includes('content="11 cards from 2 sets."'), 'they are not counted in what yours are');
+  assert.ok(!/\$|>No price</.test((await page(sets, { prices: false })).split('<body>')[1])); assert.ok(!(await page(SETS)).includes('class="lack"'));
+});

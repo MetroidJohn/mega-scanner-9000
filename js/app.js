@@ -1,17 +1,17 @@
 import * as db from './store.js';
 import { settings } from './store.js';
-import { listSets, downloadSet, fetchPrices, fetchCardPrices, fetchPrint, fetchRate, fetchLowest, fetchBoxes, fetchLists, goodLists, webPage } from './scryfall.js';
+import { listSets, listCards, downloadSet, fetchPrices, fetchCardPrices, fetchPrint, fetchRate, fetchLowest, fetchBoxes, fetchLists, goodLists, webPage } from './scryfall.js';
 import { lookUp, lookUpBox, lookUpDeck, boxName, searchUrl, slug } from './facetoface.js';
 import { collectionSheet } from './xlsx.js';
 import { collectionPage } from './page.js';
 import { saveBackup, readBackup, restore, moved as refit, summary, many, lacking } from './backup.js';
 import { ANY, choosePrints, samePage, likest, seenThrough, setsOn, addCard } from './anyset.js';
 import { librarySize, haveLibrary, fetchLibrary } from './catalog.js';
-import { shows, quality, merge, doubt, front, BASIC } from './pages.js';
+import { shows, quality, merge, doubt, missing, front, BASIC } from './pages.js';
 import { relight, poor } from './light.js';
 import { SHOPS, FACE_TO_FACE, LINKS, delivered, readShop, bySet, indexSets, matchShop, deckTitle } from './boxshops.js';
 import { apply, slotCentre, CARD_W, CARD_H } from './recognize.js';
-import { startCamera, cameraOn, setShape, grab, view } from './camera.js';
+import { startCamera, cameraOn, setShape, keepZoom, grab, view } from './camera.js';
 import * as scanner from './auto.js';
 import { autoView } from './autoview.js';
 import * as signal from './signal.js';
@@ -196,7 +196,7 @@ function useLayout(g) {
 // What stands where the camera's picture will be.
 function invite() {
   if (!set || cameraOn()) return;
-  $('camText').textContent = testing ? 'Scanning is off during the test.' : auto ? 'Lay your cards on the table any way you like and hold the phone above them. Every card is captured by itself.' : single({ grid: layout }) ? 'Fit the card in the frame with the phone flat above it.' : 'Fit the page in the grid with the phone flat above it.';
+  $('camText').textContent = testing ? 'Scanning is off during the test.' : auto ? 'Lay your cards on the table any way you like and hold the phone above them. Every card is captured by itself.' : single({ grid: layout }) ? 'Fit the card in the frame with the phone flat above it. Zoom with two fingers.' : 'Fit the page in the grid with the phone flat above it.';
   $('camStart').hidden = !!testing;
 }
 const MAX = 1280, SHARP = 2200; // longest side in pixels, of the copy that is read and of the photo that is kept
@@ -1282,7 +1282,7 @@ const day = t => new Date(t).toLocaleDateString('en-CA', { month: 'long', day: '
 async function inventory() {
   if (set) await Promise.race([Promise.all([refreshPrices(), refreshOthers()]), new Promise(ok => setTimeout(ok, 3e4))]);
   await loadLibrary();
-  const sets = library.sets.map(s => ({ name: s.name, cards: s.cards.flatMap(c => {
+  const sets = library.sets.map(s => ({ code: s.code, name: s.name, cards: s.cards.flatMap(c => {
     const o = owned.get(c.id) || { n: 0, f: 0 };
     return [[o.n, false], [o.f, true]].filter(([count]) => count).map(([count, foil]) => ({ id: c.id, num: c.num, name: front(c), foil, count, each: each(c, foil), official: c.img }));
   }) })), dates = library.sets.map(s => readPrices('prices:' + s.code)?.at).filter(at => at > DAY);
@@ -1330,6 +1330,18 @@ async function myPhotos(say) {
   }
   return out;
 }
+// Which cards you miss of the sets you have cards from: code -> cards for the page. Of a set you never opened, only your own cards are on the phone, so
+// its list is fetched. With more than 20 sets, those that you have most of; and not of collections of all kinds of reprints, which have thousands.
+async function lackingCards(say) {
+  const out = new Map(), mine = s => s.cards.filter(total), sets = [...library.sets].sort((a, b) => mine(b).length - mine(a).length).slice(0, 20), cheapest = usd => { const p = (usd || []).slice(0, 2).filter(v => v != null); return p.length ? cad(Math.min(...p)) : null; };
+  for (const [n, s] of sets.entries()) {
+    say(`Missing cards, set ${n + 1} of ${sets.length}\u2026`);
+    const list = s.part ? await listCards(s.code).catch(() => null) : s, own = mine(s), nums = new Set(own.map(c => c.num));
+    if (!list || list.cards.length > 700) continue;
+    out.set(s.code, missing(list.cards, c => nums.has(c.num)).map(i => { const c = list.cards[i]; return { num: c.num, name: front(c), each: s.part ? cheapest(list.usd[c.id]) : price(c), official: c.img.replace('/small/', '/normal/'), other: own.find(o => front(o) === front(c))?.num }; }));
+  }
+  return out;
+}
 // A web page for friends: your sets, and under each card your own photo of it. Regular and foil copies share a line.
 const exportPage = () => busily($('page'), async say => {
   const { sets, worth } = await inventory(), photos = await myPhotos(say), cards = new Map();
@@ -1344,17 +1356,19 @@ const exportPage = () => busily($('page'), async say => {
   // Where the official picture stands in for a photo, it is fetched at once if scripts are off. So large ones only for a few.
   const without = [...cards.values()].filter(c => !c.photo);
   for (const c of cards.values()) if (c.photo || without.length <= 40) c.official &&= c.official.replace('/small/', '/normal/');
+  const lack = await lackingCards(say), n = [...lack.values()].reduce((t, l) => t + l.length, 0);
   let address = null;
-  const draw = prices => {
-    const page = collectionPage({ sets, date: day(Date.now()), note: worth, money, prices }), file = new File([page], `My Magic collection ${today()}.html`, { type: 'text/html' });
+  const draw = (prices, list) => {
+    const page = collectionPage({ sets: sets.map(s => ({ ...s, missing: list ? lack.get(s.code) : null })), date: day(Date.now()), note: worth, money, prices }), file = new File([page], `My Magic collection ${today()}.html`, { type: 'text/html' });
     const send = { files: [file], title: 'My Magic collection' }, save = () => { download(file, file.name); toast('Saving the page to Downloads.'); };
     URL.revokeObjectURL(address); address = URL.createObjectURL(page);
     show('Your collection page', null, el('p', { className: 'note', textContent: `This is what friends will see. It opens in any browser, without this app or an account.${without.length ? ` ${without.length} of your cards ${without.length === 1 ? 'shows' : 'show'} the official picture, because there is no photo yet or it came out too dark or too bright. To fix that, scan the page again in good light: the best photo of each card is kept.` : ''}` }), leftOut(),
+      n ? el('p', { className: 'note', textContent: list ? `Each of your sets also lists the cards you are missing from it, ${n.toLocaleString('en-CA')} in all, so that friends can offer them.` : 'The cards you are missing are not on it.' }) : null,
       el('iframe', { src: address, title: 'Your collection page', className: 'preview', sandbox: 'allow-scripts' }),
       el('div', { className: 'row' }, navigator.canShare?.(send) ? el('button', { className: 'primary', textContent: 'Send to friends', onclick: () => navigator.share(send).catch(e => { if (e.name !== 'AbortError') save(); }) }) : null, el('button', { textContent: `Save (${(file.size / 1048576).toFixed(1)} MB)`, onclick: save })),
-      rate ? el('div', { className: 'row fit' }, el('button', { textContent: prices ? 'Hide prices' : 'Show prices', onclick: () => draw(!prices) })) : null);
+      el('div', { className: 'row fit' }, rate ? el('button', { textContent: prices ? 'Hide prices' : 'Show prices', onclick: () => draw(!prices, list) }) : null, n ? el('button', { textContent: list ? 'Hide missing cards' : 'Show missing cards', onclick: () => draw(prices, !list) }) : null));
   };
-  draw(true);
+  draw(true, true);
   dlg.addEventListener('close', () => URL.revokeObjectURL(address), { once: true });
 });
 async function exportCsv() {
@@ -1645,7 +1659,7 @@ $('layout').onclick = e => {
   if (g === AUTO) { save('auto', 1); useLayout(AUTO); cameraOn() ? watchTable() : openCamera(); }
   else if (shape) { settings.remove('auto'); stopTable(); useLayout(shape); if (set) save('grid:' + set.code, shape); }
 };
-useLayout(auto ? AUTO : layout);
+keepZoom({ get: settings.get, set: save }); useLayout(auto ? AUTO : layout);
 const drawCollect = () => $('collect').ariaChecked = String(collect);
 $('collect').onclick = () => { collect = !collect; save('collect', collect ? 1 : 0); drawCollect(); toast(collect ? 'On: what you scan goes straight into My Collection.' : 'Off: what you scan is only shown, until you add it.'); };
 drawCollect();

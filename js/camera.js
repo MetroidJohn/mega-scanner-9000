@@ -7,6 +7,7 @@
 //   cameraOn()                whether it is on
 //   grab(most)                a photo as a canvas, at most `most` pixels on its longest side, or null while there is no picture.
 //                             Its `grid` is where the grid was: [x, y, width, height] in the photo's pixels
+//   keepZoom({ get, set })    where the zoom that you choose with two fingers is remembered. Before setShape
 //   view()                    what of the picture is on the screen: { x, y, w, h } in the picture's own pixels, and `k`: how many of them go into
 //                             one of the screen's. Null while there is no picture
 //
@@ -24,8 +25,8 @@ const POCKET_W = 67, POCKET_H = 92; // mm from one card to the next, as in recog
 const MORE = .0625;                 // what a photo keeps around the grid on each side, as a part of the grid
 // A page fills the grid from about 25 cm at least, where the picture's long side is 360 mm of the table. For a page of 3 by 3 the whole picture
 // does that by itself on most phones, or even from 30 cm. For a single card, the phone would have to be 10 cm above it: too close to focus, and
-// in the way of the light. So the picture is enlarged for that.
-const LONG_SIDE = 360;
+// in the way of the light. So its frame takes only FRAME of the room, and the picture is enlarged for the rest.
+const LONG_SIDE = 360, FRAME = .64;
 
 let stream = null, starting = false, page = 0, zoom = 1, lit = false, back = null; // page: how wide the page is, in mm, or 0 without a grid
 export const cameraOn = () => !!stream;
@@ -36,10 +37,11 @@ export const enlarge = (W, H, w, h, wide, mm) => Math.max(1, wide * LONG_SIDE / 
 // How many of the picture's pixels go into one of the screen's.
 const scale = (W, H, w, h, zoom) => Math.min(W / w, H / h) / zoom;
 // The part of a W by H picture that a photo keeps when it covers a w by h screen, enlarged `zoom` times, with the grid at [x, y, width, height]
-// on it: what is in the grid, and MORE on each side where the camera has that. Its `grid` is where the grid is in that part.
+// on it: what is in the grid, and MORE on each side where the camera has that. Its `grid` is where the grid is in that part. The picture grows
+// from the middle of the grid, so that a card in it stays there.
 export function cut(W, H, w, h, [gx, gy, gw, gh], zoom) {
-  const k = scale(W, H, w, h, zoom);
-  const side = (at, size, screen, all) => { const from = all / 2 + (at - screen / 2) * k, more = size * k * MORE, a = Math.max(0, from - more), b = Math.min(all, from + size * k + more); return [a, b - a, from - a]; };
+  const k = scale(W, H, w, h, zoom), whole = scale(W, H, w, h, 1);
+  const side = (at, size, screen, all) => { const from = all / 2 + (at + size / 2 - screen / 2) * whole - size / 2 * k, more = size * k * MORE, a = Math.max(0, from - more), b = Math.min(all, from + size * k + more); return [a, b - a, from - a]; };
   const [x, cw, left] = side(gx, gw, w, W), [y, ch, top] = side(gy, gh, h, H);
   return { x, y, w: cw, h: ch, k, grid: [left, top, gw * k, gh * k] };
 }
@@ -50,12 +52,15 @@ export function seen(W, H, w, h, zoom = 1) { const k = scale(W, H, w, h, zoom); 
 // Where the grid is on the picture: [x, y, width, height] in the screen's pixels.
 const place = () => { const a = $('cam').getBoundingClientRect(), b = $('guide').getBoundingClientRect(); return [b.left - a.left, b.top - a.top, b.width, b.height]; };
 function fit() {
-  const { videoWidth: W, videoHeight: H } = $('video'), { offsetWidth: w, offsetHeight: h } = $('cam'), wide = $('guide').offsetWidth;
-  if (W && (wide || !page)) $('cam').style.setProperty('--zoom', zoom = page ? enlarge(W, H, w, h, wide, page) : 1);
+  const { videoWidth: W, videoHeight: H } = $('video'), { offsetWidth: w, offsetHeight: h } = $('cam'), wide = $('guide').offsetWidth, b = $('zoom');
+  if (!W || (page && !wide)) return;
+  usual = page ? enlarge(W, H, w, h, wide, page) : 1; zoom = page ? within(usual * pinch) : 1;
+  const [x, y, gw, gh] = place(), shift = page ? [(x + gw / 2 - w / 2) * (1 - zoom), (y + gh / 2 - h / 2) * (1 - zoom)] : [0, 0]; // from the middle of the grid
+  $('cam').style.setProperty('--zoom', zoom); $('cam').style.setProperty('--shift', shift.map(v => `${v.toFixed(1)}px`).join(' ')); b.hidden = zoom < 1.05; b.textContent = `${zoom.toFixed(1)}\u00d7`; b.ariaLabel = `Zoom ${zoom.toFixed(1)}. Tap for the usual zoom`;
 }
 export function setShape(shape) {
   const [cols, rows] = shape || [0, 0], box = $('cam').style;
-  page = cols * POCKET_W;
+  page = cols * POCKET_W; name = `zoom:${shape}`; pinch = +kept.get(name) || 1; box.setProperty('--fill', cols * rows === 1 ? FRAME : 1);
   if (shape) { box.setProperty('--ratio', page / (rows * POCKET_H)); box.setProperty('--cols', cols); }
   $('guide').replaceChildren(...Array.from({ length: cols * rows }, () => document.createElement('i'))); // one <i> per pocket: signal.js lights them up
   $('guide').hidden = !stream || !shape;
@@ -65,6 +70,24 @@ export function view() {
   const { videoWidth: W, videoHeight: H } = $('video'), { offsetWidth: w, offsetHeight: h } = $('cam');
   return stream && W && w ? seen(W, H, w, h, zoom) : null;
 }
+
+// ---------- zooming with two fingers ----------
+// As in the phone's own camera: fingers apart make the picture larger, together smaller. `pinch` is how much larger than usual you want it, and it is
+// remembered for each shape of the grid. The auto scanner always shows as much of the table as it can.
+const MOST = 6, within = z => Math.min(MOST, Math.max(1, z)), fingers = new Map(); let kept = { get: () => null, set() {} }, name = '', usual = 1, pinch = 1, from = null;
+export function keepZoom(store) { kept = store; }
+const apart = () => { const [[a, b], [c, d]] = fingers.values(); return Math.hypot(a - c, b - d); };
+function down(e) {
+  if (!page || e.pointerType !== 'touch') return;
+  fingers.set(e.pointerId, [e.clientX, e.clientY]); from = fingers.size === 2 ? { apart: Math.max(20, apart()), zoom } : null;
+}
+function drag(e) {
+  if (!fingers.has(e.pointerId)) return;
+  fingers.set(e.pointerId, [e.clientX, e.clientY]);
+  if (from) { pinch = within(from.zoom * apart() / from.apart) / usual; fit(); }
+}
+function up(e) { if (fingers.delete(e.pointerId) && from) { from = null; kept.set(name, pinch.toFixed(3)); } }
+const asUsual = () => { pinch = 1; kept.set(name, 1); fit(); }, TOUCH = [['pointerdown', down], ['pointermove', drag], ['pointerup', up], ['pointercancel', up]];
 
 // ---------- the whole screen ----------
 // Without the bars of the browser and of the phone, where that is possible: not on an iPhone. The phone's Back leaves it, and the camera with it.
@@ -94,7 +117,7 @@ async function open() {
   return ask(better, PICTURE);
 }
 function show(on) {
-  $('video').hidden = !on; $('guide').hidden = !on || !page; $('camMsg').hidden = on; $('shoot').disabled = !on;
+  $('video').hidden = !on; if (!on) $('zoom').hidden = true; $('guide').hidden = !on || !page; $('camMsg').hidden = on; $('shoot').disabled = !on;
   $('camStop').hidden = !on; document.body.classList.toggle('live', on);
   if (!on) $('light').hidden = true;
 }
@@ -109,7 +132,7 @@ export async function startCamera(whenClosed) {
     if (document.hidden || !$('cam').offsetWidth) return stopCamera(); // the app or this tab was left meanwhile
     closed = whenClosed; show(true); scrollTo(0, 0); v.onresize = fit; watch = new ResizeObserver(fit); watch.observe($('cam')); watch.observe($('guide')); fit(); $(page ? 'shoot' : 'camStop').focus({ preventScroll: true });
     document.addEventListener('fullscreenchange', left); if (document.documentElement.requestFullscreen) fill(); stayAwake();
-    $('camStop').onclick = done;
+    $('camStop').onclick = done; $('zoom').onclick = asUsual; for (const [k, f] of TOUCH) $('cam').addEventListener(k, f);
     findLight(); setTimeout(findLight, 1000); // some phones only know of their light a little later
     if (window.CloseWatcher) { back = new CloseWatcher(); back.onclose = done; } // the phone's Back
     track().onended = stopCamera; // taken away, for instance by a call
@@ -121,6 +144,7 @@ export function stopCamera() {
   if (stream) end(stream);
   stream = null; back?.destroy(); back = null; watch?.disconnect(); watch = null; awake?.release().catch(() => {}); awake = null;
   if (full) { full = false; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); }
+  fingers.clear(); from = null; for (const [k, f] of TOUCH) $('cam').removeEventListener(k, f);
   show(false);
   if (was) closed?.();
 }

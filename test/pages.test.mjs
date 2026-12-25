@@ -1,7 +1,7 @@
 // node --test test/pages.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { shows, merge, doubt } from '../js/pages.js';
+import { shows, merge, doubt, missing } from '../js/pages.js';
 
 // Scores as real photos of real pages gave them. Cards are positions in the set.
 const read = (status, card, ...scores) => ({ status, card: status === 'sure' || status === 'check' ? card : null, behind: status === 'behind' ? card : null, candidates: scores.map(([card, score]) => ({ card, score })) });
@@ -59,4 +59,9 @@ test('a card that was removed is back only if the page is scanned again with it'
   const still = page(i => good(i)); merge(old, still); assert.equal(still[2].status, 'sure'); assert.equal(still[2].card, 2); assert.equal(still[2].added ?? null, null, 'so it counts as a new copy'); assert.equal(still[3].added, 3);
   const without = page(i => i === 2 ? read('empty', null) : good(i)); merge(old, without); assert.equal(without[2].status, 'empty'); assert.equal(without[2].card, null);
   const other = page(i => i === 2 ? good(77) : good(i)); merge(old, other); assert.equal(other[2].card, 77);
+});
+test('what is missing from a set', () => {
+  const names = ['Ann', 'Bob', 'Kim // Kim Again', 'Plains', 'Ann', 'Kim', 'Snow-Covered Forest', 'Max'], cards = names.map((name, i) => ({ id: `c${i}`, num: String(i + 1), name })), lack = (...own) => missing(cards, c => own.includes(c.num));
+  assert.deepEqual(lack(), [0, 1, 2, 7], 'each name once, and no basic lands'); assert.deepEqual(lack('1', '3'), [1, 7]);
+  assert.deepEqual(lack('5'), [0, 1, 2, 7], 'having only the special version does not fill the place of the regular one'); assert.deepEqual(lack('1', '2', '3', '8'), []);
 });

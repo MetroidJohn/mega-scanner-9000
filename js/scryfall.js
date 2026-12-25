@@ -112,7 +112,15 @@ export async function downloadSet({ code, name }, progress) {
       progress(++done / jobs.length);
     }
   }));
-  return { code, name, entries, prices: toPrices(cards), cards: cards.map(c => ({
-    id: c.id, num: c.collector_number, name: c.name, rarity: c.rarity, lang: c.lang, finishes: c.finishes || [],
-    img: (c.image_uris || c.card_faces?.[0]?.image_uris)?.small || '' })) };
+  return { code, name, entries, prices: toPrices(cards), cards: cards.map(asCard) };
+}
+const asCard = c => ({ id: c.id, num: c.collector_number, name: c.name, rarity: c.rarity, lang: c.lang, finishes: c.finishes || [], img: (c.image_uris || c.card_faces?.[0]?.image_uris)?.small || '' });
+// Only what is in a set, without the fingerprints that scanning needs: { cards, usd }. It is kept for a week.
+export async function listCards(code) {
+  const box = await caches.open('set-lists').catch(() => null), key = `https://set-lists/${code}`, old = await box?.match(key).then(r => r?.json()).catch(() => null);
+  if (old && Date.now() - old.at < 7 * 864e5) return old;
+  try {
+    const cards = await fetchCards(code), list = { at: Date.now(), cards: cards.map(asCard), usd: toPrices(cards) };
+    await box?.put(key, new Response(JSON.stringify(list))).catch(() => {}); return list;
+  } catch (e) { if (old) return old; throw e; }
 }
