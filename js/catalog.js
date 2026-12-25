@@ -2,7 +2,7 @@
 // tools/library.py, which also describes the files. It is the same for everyone and can be fetched again at any time, so it is kept
 // apart from your cards and is in no backup. New cards come as new files, so only those are fetched later.
 const FORMAT = 1; // of files that search.js can read. tools/library.py has the same number
-const HOME = 'https://raw.githubusercontent.com/MetroidJohn/mtg-binder-scanner/library/', LIST = 'library.json';
+const HOME = 'https://raw.githubusercontent.com/MetroidJohn/mega-scanner-9000/library/', LIST = 'library.json';
 const open = new Promise((ok, no) => {
   const r = indexedDB.open('card-library', 1);
   r.onupgradeneeded = () => r.result.createObjectStore('files');

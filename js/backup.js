@@ -4,6 +4,7 @@
 import { crc, part, zip, unzip } from './zip.js';
 import { ANY, samePage } from './anyset.js';
 
+// Backups have kept the name of Binder Scanner, so that those made with it can still be loaded.
 const APP = 'mtg-binder-scanner', VERSION = 2, TITLE = 'My Magic backup';
 const safe = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 export const many = (n, what) => `${n.toLocaleString('en-CA')} ${what}${n === 1 ? '' : 's'}`;

@@ -56,7 +56,7 @@ export async function fetchPrint(src) {
 export async function fetchLowest(ids) {
   const files = [...new Set(ids.map(i => Math.floor(i / 1000)))];
   const parts = await Promise.all(files.map(async n => {
-    const r = await fetch(`https://raw.githubusercontent.com/MetroidJohn/mtg-binder-scanner/prices/low/${n}.json`);
+    const r = await fetch(`https://raw.githubusercontent.com/MetroidJohn/mega-scanner-9000/prices/low/${n}.json`);
     if (r.status === 404) return {};
     if (!r.ok) throw new Error('Could not load the lowest prices.');
     return r.json();
@@ -68,7 +68,7 @@ export async function fetchLowest(ids) {
 // Sealed boxes and Commander decks: [{ set, date, boxes: [[TCGplayer id, name, lowest, market]], decks: [the same] }].
 export async function fetchBoxes(limit) {
   try {
-    const list = await (await fetch('https://raw.githubusercontent.com/MetroidJohn/mtg-binder-scanner/prices/boxes.json', { signal: AbortSignal.timeout?.(limit) })).json();
+    const list = await (await fetch('https://raw.githubusercontent.com/MetroidJohn/mega-scanner-9000/prices/boxes.json', { signal: AbortSignal.timeout?.(limit) })).json();
     if (list.length && list[0].boxes) return list;
   } catch { /* offline, not found or damaged: same message below */ }
   throw new Error('Could not load the list of boxes. Check your connection.');
@@ -76,7 +76,7 @@ export async function fetchBoxes(limit) {
 
 // Which of each shop's lists hold its boxes and decks, found once a day by tools/find_lists.mjs: { shop name: [list, ...] }.
 export async function fetchLists() {
-  const lists = await (await fetch('https://raw.githubusercontent.com/MetroidJohn/mtg-binder-scanner/lists/lists.json', { signal: AbortSignal.timeout?.(8e3) })).json();
+  const lists = await (await fetch('https://raw.githubusercontent.com/MetroidJohn/mega-scanner-9000/lists/lists.json', { signal: AbortSignal.timeout?.(8e3) })).json();
   if (!goodLists(lists)) throw new Error('Damaged list');
   return lists;
 }

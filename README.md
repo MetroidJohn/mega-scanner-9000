@@ -35,7 +35,13 @@ Hold the phone flat above the page. Tilt it slightly if there is glare, and turn
 
 ## Where the data comes from
 
-Cards, pictures and TCGplayer's market prices are from [Scryfall](https://scryfall.com), the exchange rate from the European Central Bank through [Frankfurter](https://frankfurter.dev), and the lowest TCGplayer listings from [TCGCSV](https://tcgcsv.com). Thank you! The fingerprints, the lowest prices and the lists of the shops are prepared by the Actions of [mtg-binder-scanner](https://github.com/MetroidJohn/mtg-binder-scanner), the app this one grew out of.
+Cards, pictures and TCGplayer's market prices are from [Scryfall](https://scryfall.com), the exchange rate from the European Central Bank through [Frankfurter](https://frankfurter.dev), and the lowest TCGplayer listings from [TCGCSV](https://tcgcsv.com). Thank you!
+
+The Actions of this repository prepare what the app reads, each in a branch of its own:
+
+- `library`: a small fingerprint of every paper card there is, about 12 MB in all. `tools/library.py` adds new cards once a week, from Scryfall's list and small pictures.
+- `prices`: the lowest TCGplayer listing of each card and the usual price of every sealed box, once a day, by `tools/lowest_prices.py`.
+- `lists`: which product lists of each shop hold its Magic boxes and decks, once a day, by `tools/find_lists.mjs`.
 
 Box Search finds the cheapest sealed box or Commander deck of a set, delivered to Ontario. It reads only shops that publish their lists for other pages and whose terms allow it, and links to the others. Prices are a guide. This project is not affiliated with Wizards of the Coast, Scryfall or any store.
 
