@@ -3,15 +3,15 @@
 // hand out old files, and an app made of both would not work. js/update.js decides when to switch.
 // The list is written by tools/version.mjs.
 const FILES = {
-  'index.html': 'f70def0b0e9fd575',
+  'index.html': '80d607b7ef309dcb',
   'manifest.webmanifest': 'e42379dec079acb2',
   'icon.svg': '5e23bb1bf51e741b',
   'icon.png': 'cf13a2118db68a7a',
   'icon-192.png': '3586a2cebe36a3a2',
-  'css/style.css': '9212727b0a33ad65',
+  'css/style.css': '5c2cf0af5271fda0',
   'js/anypage.js': '420f5b668ea7c68e',
   'js/anyset.js': 'bbc7b5504b17ba51',
-  'js/app.js': 'fc0381d3611ff23a',
+  'js/app.js': '05b9a055205a8100',
   'js/backup.js': 'e6ceb2101cbba1e8',
   'js/boxshops.js': 'aa57fe67180d1610',
   'js/byset.js': '645ae912b17718e0',
@@ -42,7 +42,7 @@ const FILES = {
   'js/terms-text.js': '8953ba7538b1fde4',
   'js/texts.js': 'e93cd0878d9f37ea',
   'js/update.js': '77c6dc883a41d333',
-  'js/version.js': '0d065de0f9322274',
+  'js/version.js': '964b08244b77a3a7',
   'js/which.js': '33bec928c9dc9721',
   'js/worker.js': '907baaf1daaf6679',
   'js/xlsx.js': '7b57baaf21af2695',

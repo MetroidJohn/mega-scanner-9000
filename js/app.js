@@ -857,16 +857,18 @@ function openCard(c, place) {
     o && !place?.s ? el('p', { className: 'note', textContent: `No photo of yours yet. Scan ${place ? 'this page again' : 'the page it is on'} to see it here.` }) : null, tcgplayer(c), store(c), games401(c));
 }
 function tile(c, place) {
-  const o = owned.get(c.id), from = homeOf(c), pick = e => { e.currentTarget.classList.toggle('picked', choose(c)); };
-  // While you choose cards, a tap chooses. Holding a card starts that, as in a photo gallery.
-  return el('button', { className: `tile ${o ? 'have' : 'missing'}${picked?.has(c.id) ? ' picked' : ''}`, onclick: e => { if (!picked) openCard(c, place); else if (o) pick(e); }, oncontextmenu: e => { if (!o) return; e.preventDefault(); if (!picked) startChoosing(); pick(e); } }, pic(c), el('b', { textContent: `#${c.num} ${c.name}` }),
+  const o = owned.get(c.id), from = homeOf(c), pick = e => { e.preventDefault(); e.currentTarget.classList.toggle('picked', choose(c)); };
+  // The square at the bottom left of the picture selects the card, and the rest opens it. A finger needs more room than the square takes, and a key
+  // press has no place (detail 0). Holding the card selects it too.
+  const near = e => { const r = e.currentTarget.querySelector('.mark').getBoundingClientRect(); return e.detail > 0 && e.clientX < r.right + 10 && e.clientY > r.top - 10 && e.clientY < r.bottom + 10; };
+  return el('button', { className: `tile ${o ? 'have' : 'missing'}${picked.has(c.id) ? ' picked' : ''}`, onclick: e => o && near(e) ? pick(e) : openCard(c, place), oncontextmenu: o ? pick : null }, el('span', { className: 'face' }, pic(c), o ? el('span', { className: 'mark', title: 'Select' }) : null), el('b', { textContent: `#${c.num} ${c.name}` }),
     everything ? el('em', { textContent: from.name }) : null, place ? el('em', { textContent: place.text }) : null,
     el('em', { textContent: o ? `Have ${owns(o)}` : 'Missing' }), el('span', { className: 'price', textContent: money(price(c)) }));
 }
 // ---------- folders ----------
 // Cards you own, put together under a name of yours (see folders.js). `shelfOpen`: the Folders view is shown, and in it the folder with the id
-// `folder`, or all of them. `picked`: the cards you are choosing in a list, id -> card, or null.
-let folders = shelf.clean(read('folders')), shelfOpen = false, folder = null, picked = null;
+// `folder`, or all of them. `picked`: the cards you have selected, id -> card. They stay selected while you search, scroll or look at something else.
+let folders = shelf.clean(read('folders')), shelfOpen = false, folder = null; const picked = new Map();
 // Unlike prices, folders may not get lost without a word.
 function keepFolders(list) {
   try { settings.set('folders', JSON.stringify(list)); } catch { toast('Not saved: your phone is out of storage space.'); return false; }
@@ -907,7 +909,7 @@ function drawFolders() {
   if (!f) folder = null;
   $('cards').classList.toggle('open', !!f); bar.hidden = !f; $('worth').textContent = '';
   if (!f) {
-    stopChoosing(); $('found').textContent = ''; looking++;
+    $('found').textContent = ''; looking++; shown = [];
     $('sum').textContent = folders.length ? many(folders.length, 'folder') : 'No folders yet';
     $('list').replaceChildren(...folders.map(f => { const cards = folderCards(f); return el('button', { className: 'folder', onclick: () => { folder = f.id; $('find').value = ''; drawCards(); scrollTo(0, 0); } }, el('span', { className: 'fan' }, ...cards.slice(0, 3).map(c => c.img && el('img', { src: c.img, alt: '' }))), el('b', { textContent: f.name }), el('em', { textContent: `${many(cards.length, 'card')}${cards.length ? value(cards) : ''}` })); }),
       el('button', { className: 'folder new fi', textContent: 'New folder', onclick: newFolder }));
@@ -915,24 +917,25 @@ function drawFolders() {
     return;
   }
   const cards = folderCards(f), gone = f.cards.filter(id => !owned.has(id));
-  bar.replaceChildren(el('button', { textContent: '\u2039 Folders', onclick: () => { folder = null; stopChoosing(); $('find').value = ''; drawCards(); } }), el('b', { textContent: f.name }),
+  bar.replaceChildren(el('button', { textContent: '\u2039 Folders', onclick: () => { folder = null; $('find').value = ''; drawCards(); } }), el('b', { textContent: f.name }),
     el('button', { textContent: 'Rename', onclick: () => askName('Rename folder', f.name, 'Save', name => { const list = shelf.rename(folders, f.id, name); if (!list) return shelf.tidy(name) ? TAKEN : NAMELESS; if (keepFolders(list)) drawCards(); }) }),
     el('button', { textContent: 'Delete', onclick: () => show(`Delete ${f.name}?`, null, el('p', { textContent: 'Only the folder goes. Its cards stay in your collection.' }), el('div', { className: 'row' }, el('button', { className: 'primary', textContent: 'Delete the folder', onclick: () => { if (keepFolders(shelf.remove(folders, f.id))) { folder = null; dlg.close(); toast(`${f.name} is deleted.`); drawCards(); } } }), el('button', { textContent: 'Keep it', onclick: () => dlg.close() }))) }));
   $('sum').textContent = many(cards.length, 'card'); $('worth').textContent = cards.length && rate ? `Worth about ${money(cards.reduce((t, c) => t + worth(c), 0))} CAD` : '';
-  return showFound(cards, c => tile(c, library.places.get(c.id)), gone.length || cards.length ? 'No cards match.' : 'This folder is empty. Go to your cards, tap Select, choose some, and add them.').then(() => {
+  return showFound(cards, c => tile(c, library.places.get(c.id)), gone.length || cards.length ? 'No cards match.' : 'This folder is empty. Tap the squares on your cards to select some, then add them.').then(() => {
     if (gone.length && !$('find').value) $('listNote').replaceChildren(`${many(gone.length, 'card')} of this folder ${gone.length === 1 ? 'is' : 'are'} not in your collection any more. `, el('button', { textContent: 'Forget them', onclick: () => { if (keepFolders(shelf.takeOut(folders, f.id, gone))) drawCards(); } }));
   });
 }
-// ---------- choosing cards in a list ----------
+// ---------- selecting cards ----------
 let shown = []; // the cards of the list, also those that are too many to be drawn
 function choose(c) { if (!picked.delete(c.id)) picked.set(c.id, c); drawPicks(); return picked.has(c.id); }
+// The bar at the bottom, as long as anything is selected and the cards are in view.
 function drawPicks() {
-  const inside = shelfOpen && folder, n = picked?.size || 0;
-  $('picks').hidden = !picked; document.body.classList.toggle('picking', !!picked); $('select').textContent = picked ? 'Done' : 'Select';
-  $('picks').firstChild.textContent = n ? `${n} selected` : 'Tap cards'; $('pickOut').hidden = !inside; $('pickInto').disabled = $('pickOut').disabled = !n;
+  for (const id of picked.keys()) if (!owned.has(id)) picked.delete(id);
+  const n = picked.size, inside = shelfOpen && folders.find(f => f.id === folder);
+  $('picks').hidden = !n || $('cards').hidden; document.body.classList.toggle('picking', !$('picks').hidden);
+  $('picks').firstChild.textContent = `${n} selected`; $('pickOut').hidden = !inside || !inside.cards.some(id => picked.has(id));
 }
-function startChoosing() { picked = new Map(); drawPicks(); }
-function stopChoosing() { if (!picked) return; picked = null; drawPicks(); for (const e of $('list').querySelectorAll('.picked')) e.classList.remove('picked'); }
+function pickNone() { picked.clear(); drawPicks(); for (const e of $('list').querySelectorAll('.picked')) e.classList.remove('picked'); }
 
 // What the search needs to know of your copies.
 const mineOf = c => { const o = owned.get(c.id); return { n: o?.n || 0, f: o?.f || 0, usd: usdOf(c)[o && !o.n ? 1 : 0] ?? null, cad: price(c) }; };
@@ -963,7 +966,7 @@ function drawEverything() {
   return showFound(mine, c => tile(c, library.places.get(c.id)), mine.length ? 'None of your cards match.' : 'No cards yet. Scan a page first.', 300);
 }
 function drawCards() {
-  drawBackup(); $('cards').classList.toggle('shelf', shelfOpen); $('folderBar').hidden = true;
+  drawBackup(); drawPicks(); $('cards').classList.toggle('shelf', shelfOpen); $('folderBar').hidden = true;
   if (shelfOpen) return drawFolders();
   if (everything) return drawEverything();
   if (!set) { $('sum').textContent = 'Choose a set to see its cards.'; $('list').replaceChildren(); $('listNote').textContent = ''; return; }
@@ -1298,7 +1301,7 @@ async function getLibrary(why, size) {
   return true;
 }
 async function useSet(full) {
-  const any = full === anySet; stopChoosing();
+  const any = full === anySet;
   set = full; settings.set('set', full.code); prices = readPrices('prices:' + full.code); lowest = readPrices('lowest:' + full.code);
   if (!any) worker.postMessage({ code: full.code, entries: full.entries });
   const shape = read('grid:' + full.code)?.join(); useLayout(LAYOUTS.find(g => g.join() === shape) || LAYOUTS[0]);
@@ -1344,11 +1347,12 @@ $('file').onchange = async () => {
   $('file').value = ''; signal.batch(reads);
 };
 $('setBtn').onclick = chooseSet; $('csv').onclick = exportCsv; if ($('xlsx')) $('xlsx').onclick = exportExcel; if ($('page')) $('page').onclick = exportPage; if ($('backup')) $('backup').onclick = openBackup; $('reprice').onclick = async () => { if (!set) return; await refreshPrices(true); if (everything) await refreshOthers(true); if (set === anySet) toast('Prices updated.'); };
-$('scope').onclick = e => { const { s } = e.target.dataset; if (!s) return; stopChoosing(); folder = null; if (s === 'folders' || shelfOpen) $('find').value = ''; showEverything(s !== 'one', s === 'folders'); };
-$('select').onclick = () => picked ? stopChoosing() : startChoosing(); $('pickEnd').onclick = stopChoosing;
-$('pickAll').onclick = () => { const mine = shown.filter(total), all = mine.every(c => picked.has(c.id)); picked = new Map(all ? [] : mine.map(c => [c.id, c])); drawPicks(); drawCards(); };
-$('pickInto').onclick = () => toFolder([...picked.values()], null, stopChoosing);
-$('pickOut').onclick = () => { const f = folders.find(f => f.id === folder), n = picked.size; if (f && keepFolders(shelf.takeOut(folders, f.id, [...picked.keys()]))) { stopChoosing(); toast(`${many(n, 'card')} taken out of ${f.name}.`); drawCards(); } }; 
+$('scope').onclick = e => { const { s } = e.target.dataset; if (!s) return; folder = null; if (s === 'folders' || shelfOpen) $('find').value = ''; showEverything(s !== 'one', s === 'folders'); };
+$('pickEnd').onclick = pickNone;
+// Selects all cards of the list, for example all that a search found, or if they are, none of them.
+$('pickAll').onclick = () => { const mine = shown.filter(total), all = mine.every(c => picked.has(c.id)); for (const c of mine) all ? picked.delete(c.id) : picked.set(c.id, c); drawPicks(); drawCards(); };
+$('pickInto').onclick = () => toFolder([...picked.values()], null, pickNone);
+$('pickOut').onclick = () => { const f = folders.find(f => f.id === folder), out = f?.cards.filter(id => picked.has(id)) || []; if (out.length && keepFolders(shelf.takeOut(folders, f.id, out))) { pickNone(); toast(`${many(out.length, 'card')} taken out of ${f.name}.`); drawCards(); } }; 
 // Names are looked up letter by letter. A search in Scryfall's way waits for a short pause, so that half-typed words do not count.
 let pause;
 $('find').oninput = () => { clearTimeout(pause); if (isSearch($('find').value)) pause = setTimeout(drawCards, 350); else drawCards(); };
@@ -1368,8 +1372,9 @@ if ($('findKeys')) {
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   document.querySelectorAll('nav button').forEach(o => o.classList.toggle('on', o === b));
   for (const t of ['scan', 'cards', 'boxes']) if ($(t)) $(t).hidden = b.dataset.tab !== t;
+  drawPicks();
   if (b.dataset.tab === 'boxes') return openBoxes();
-  stopChoosing(); everything ? showEverything(true, shelfOpen) : drawCards();
+  everything ? showEverything(true, shelfOpen) : drawCards();
 });
 $('filter').onclick = e => { if (!e.target.dataset.f) return; filter = e.target.dataset.f; for (const b of $('filter').children) b.classList.toggle('on', b === e.target); drawCards(); };
 
@@ -1384,5 +1389,5 @@ $('filter').onclick = e => { if (!e.target.dataset.f) return; filter = e.target.
   if (old) offerMove(old);
   // So that a search in the rules text is quick, and works without internet later
   if (!testing) setTimeout(() => { if (navigator.onLine !== false && owned.size) prepare([...owned.keys()].map(id => ({ id }))); }, 2e4);
-  keepFresh(() => !dlg.open && !picked && !$('scan').hidden && !cameraOn() && !pagesLeft() && !testing && !$('find').value && document.activeElement?.tagName !== 'INPUT').catch(() => {});
+  keepFresh(() => !dlg.open && !picked.size && !$('scan').hidden && !cameraOn() && !pagesLeft() && !testing && !$('find').value && document.activeElement?.tagName !== 'INPUT').catch(() => {});
 })();
