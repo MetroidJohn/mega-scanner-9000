@@ -6,12 +6,15 @@
 
 Cards that look alike share one "look": the same art in the same kind of frame. Each look is kept as a few numbers worked out
 from its small official picture, so that no picture has to be downloaded by a phone, and each picture is fetched here only once.
+The same art in the same kind of frame may still not look alike: the frame of a reprint can have another colour, or its whole print
+is paler. So the picture of every print is compared with the look it would share, and if they are too different it gets its own.
 A part, once published, never changes. New cards go into a new part, so a phone that has the others fetches only that one.
 
 Files, all described in library.json. Their names end in the start of their checksum, so what has a name never changes:
 - basis-....gz: the numbers that turn a photo into the same kind of fingerprint. They were learned once and are in basis.npz.
 - part-000-....gz, ...: looks (first: the first look, 1 signed byte per number; close: the closer look, 1 byte per piece of the card;
-  strong: contrast of the print; art: which looks have the same art) and prints (id, set, number, name, language, finishes, ...).
+  strong: contrast of the print; art: which looks have the same art; kin: the first look that was made of the same art in the same kind
+  of frame) and prints (id, set, number, name, language, finishes, ...; again: which of them stand for an entry of an earlier part).
 - known.gz: what this script needs to go on next time. Phones do not read it.
 """
 import datetime, gzip, hashlib, io, json, os, sys, time, unicodedata, urllib.request
@@ -254,13 +257,15 @@ def main(out, published, prints, pictures):
     def fresh(name, data):
         return save(f'{name}-{hashlib.sha256(data).hexdigest()[:8]}.gz', data)
 
-    # What is there already
-    keys, arts, ids, close, names = {}, {}, set(), [], []
+    # What is there already. ids: the number of each print's entry, and its looks; `late` waits for its picture since last time.
+    keys, arts, ids, close, names, kin, late, at = {}, {}, {}, [], [], None, set(), 0
     parts = old['parts']
     if parts:
         known = unpack(open(f'{published}/known.gz', 'rb').read())
         keys = {int(k): j for j, k in enumerate(known['looks'])}
         arts = {int(k): int(a) for k, a in zip(known['arts'], known['art'])}
+        if 'kin' in known:
+            kin, late = known['kin'].tolist(), {bytes(b).hex() for b in known['late'].reshape(-1, 16)}
     for p in parts:
         data = open(f"{published}/{p['file']}", 'rb').read()
         save(p['file'], data)
@@ -271,31 +276,72 @@ def main(out, published, prints, pictures):
         for i, (n, j) in enumerate(zip(d['name'], d['look'])):
             if j != NONE and not names[j]:
                 names[j] = face_name(d['names'][n], 0)
+        mine = [bytes(b).hex() for b in d['id'].reshape(-1, 16)]
+        ids.update((h, (at + i, [int(d['look'][i])])) for i, h in enumerate(mine))
         for i, j in d['back'].reshape(-1, 2):
             names[j] = names[j] or face_name(d['names'][d['name'][i]], 1)
-        ids.update(bytes(b).hex() for b in d['id'].reshape(-1, 16))
+            ids[mine[i]][1].append(int(j))
+        at += len(mine)
     had = len(keys)
+    all_again, kin = kin is None, kin or list(range(had))  # what was published before pictures were compared is looked at once more
+    family = {}
+    for j, m in enumerate(kin):
+        family.setdefault(m, []).append(j)
 
-    # New prints, and the looks that no earlier print has
-    new = [c for c in prints if c['id'].replace('-', '') not in ids and c['faces']]
+    # Which prints would share a look: those that are new or late, and, once, all of them
+    plain = lambda c: c['id'].replace('-', '')
+    todo = [c for c in prints if c['faces'] and (plain(c) not in ids or all_again or plain(c) in late)]
     groups = {}
-    for c in new:
+    for c in todo:
         for k, f in enumerate(c['faces']):
-            h = digest(look_key(c, f))
-            if h not in keys:
-                groups.setdefault(h, []).append((c, k))
-    best = lambda l: max(l, key=lambda ck: (ck[0]['lang'] == 'en', ck[0]['st'] in PLAIN and ck[0]['set'] not in LISTS, not ck[0]['isp'], ck[0]['rel']))
-    chosen = [(h, *best(l)) for h, l in groups.items()]
+            groups.setdefault(digest(look_key(c, f)), []).append((c, k))
+    best = lambda ck: (ck[0]['lang'] == 'en', ck[0]['st'] in PLAIN and ck[0]['set'] not in LISTS, not ck[0]['isp'], ck[0]['rel'])
+    for h, l in list(groups.items()):
+        l.sort(key=best, reverse=True)
+        if h in keys and len(l) == 1 and plain(l[0][0]) in ids and plain(l[0][0]) not in late:
+            del groups[h]  # the only one of its kind, and its look is there
+    urls = list(dict.fromkeys(c['faces'][k]['img'] for l in groups.values() for c, k in l))
     with ThreadPoolExecutor(16) as ex:
-        small = list(ex.map(pictures, [c['faces'][k]['img'] for _, c, k in chosen]))
-    chosen = [(v, s) for v, s in zip(chosen, small) if s is not None]  # the others wait for next time
-    print(len(prints), 'prints,', len(new), 'of them new;', len(groups), 'new looks,', len(groups) - len(chosen), 'without a picture', flush=True)
-    for (h, c, k), _ in chosen:
-        keys[h] = len(keys)
+        small = {u: s for u, s in zip(urls, ex.map(pictures, urls)) if s is not None}
+    row = {u: i for i, u in enumerate(small)}
+    print(len(prints), 'prints,', sum(plain(c) not in ids for c in todo), 'of them new;', len(urls), 'pictures to compare,', len(urls) - len(small), 'of them missing', flush=True)
+    F1, F2, F3 = fingerprints(np.stack(list(small.values())), B) if small else (np.zeros((0, B['W'].shape[1]), 'i1'), np.zeros((0, PX * PY), 'u1'), np.zeros(0, 'u1'))
+    close, unit = np.concatenate(close + [np.zeros((0, PX * PY), 'u1')]), B['typical'] / np.maximum(1e-6, np.linalg.norm(B['typical'], axis=1, keepdims=True))
+
+    # The best print of a kind makes its first look, and any that is like none so far makes one of its own. Then each takes the one it is most like.
+    chosen, shows, late = [], {}, set()
+    code = lambda j: close[j] if j < had else F2[row[chosen[j - had][1]['faces'][chosen[j - had][2]]['img']]]
+    like = lambda i, looks: (unit[np.stack([code(j) for j in looks])] * unit[F2[i]][None]).sum(2).mean(1)  # how alike picture i is to each of these
+
+    def add(h, c, k, m=None):
+        j = keys[h] = len(keys)
+        chosen.append((h, c, k))
         names.append(face_name(c['name'], k))
-    small = np.stack([s for _, s in chosen]) if chosen else np.zeros((0, GY, GX, 3), 'u1')
-    F1, F2, F3 = fingerprints(small, B) if chosen else (np.zeros((0, B['W'].shape[1]), 'i1'), np.zeros((0, PX * PY), 'u1'), np.zeros(0, 'u1'))
-    close = np.concatenate(close + [F2])
+        kin.append(j if m is None else m)
+        family.setdefault(kin[j], []).append(j)
+        return j
+    for h, l in groups.items():
+        if h not in keys:
+            first = next((ck for ck in l if ck[0]['faces'][ck[1]]['img'] in row), None)
+            if first is None:
+                continue  # without a picture; they wait for next time
+            add(h, *first)
+        m = keys[h]
+        for c, k in l:
+            i = row.get(c['faces'][k]['img'])
+            if i is None:
+                late.add(plain(c))
+                shows[plain(c), k] = ids[plain(c)][1][k] if plain(c) in ids else m
+            elif like(i, family[m]).max() < UNLIKE:
+                add(digest(f'{look_key(c, c["faces"][k])}|{c["id"]}'), c, k, m)
+        for c, k in l:  # now that all looks of this kind are there
+            i = row.get(c['faces'][k]['img'])
+            if i is not None:
+                shows[plain(c), k] = family[m][int(like(i, family[m]).argmax())]
+    new = [row[c['faces'][k]['img']] for _, c, k in chosen]
+    F1, F2, F3 = F1[new], F2[new], F3[new]
+    close = np.concatenate([close, F2])
+    print(len(chosen), 'new looks,', sum(kin[j] != j for j in range(had, len(keys))), 'of them because a print is unlike the others of its kind', flush=True)
 
     # Looks with the same art get the same number. Now and then Scryfall gives one picture two ids: pictures of cards with the same name
     # that are all but equal count as the same art too.
@@ -306,9 +352,8 @@ def main(out, published, prints, pictures):
     for j, n in enumerate(names):
         by_name.setdefault(n, []).append(j)
     count = int(max(arts.values(), default=-1)) + 1
-    unit = B['typical'] / np.maximum(1e-6, np.linalg.norm(B['typical'], axis=1, keepdims=True))
     for j in range(had, len(keys)):
-        (h, c, k), _ = chosen[j - had]
+        h, c, k = chosen[j - had]
         ill = digest(str(c['faces'][k]['ill'] or c['id']))
         if ill not in arts:
             twins = [t for t in by_name[names[j]] if t < j]
@@ -321,14 +366,16 @@ def main(out, published, prints, pictures):
             count += 1
         art[j] = arts[ill]
 
-    # Prints go into the first part that has all their looks
+    # Prints go into the first part that has all their looks: the new ones, and those that have another look than before
     sets = dict(old['sets'])
     rows = []
-    for c in new:
-        looks = [keys.get(digest(look_key(c, f))) for f in c['faces']]
-        if None not in looks:
+    for c in todo:
+        was = ids.get(plain(c), (NONE, [None] * len(c['faces'])))
+        looks = [shows.get((plain(c), k), was[1][k] if k < len(was[1]) else None) for k in range(len(c['faces']))]
+        if None not in looks and looks != was[1]:
             rows.append((max(looks), looks, c))
             sets[c['set']] = [c['sn'], c['st'], min(c['rel'], sets.get(c['set'], [0, 0, '9'])[2])]
+    print(len(rows), 'entries,', sum(plain(c) in ids for _, _, c in rows), 'of them for prints that have another look than before', flush=True)
     cuts = list(range(had, len(keys), PER_PART)) + [len(keys)] if len(keys) > had else [had, had]
     parts = list(parts)
     for a, b in zip(cuts, cuts[1:]):
@@ -342,12 +389,14 @@ def main(out, published, prints, pictures):
         kind = lambda c: sum(1 << i for i, f in enumerate(FINISHES) if f in c['fin']) | RARITIES.index(c['rar']) << 3 | c['isp'] << 6
         u = lambda t, f: np.array([f(l, c) for _, l, c in mine], t)
         data = pack(looks=b - a, prints=len(mine), start=a, sets=codes, names=texts, langs=langs, nums='\n'.join(c['num'] for _, _, c in mine),
-                    first=F1[a - had:b - had].T.ravel(), close=F2[a - had:b - had].ravel(), strong=F3[a - had:b - had], art=art[a:b],
+                    first=F1[a - had:b - had].T.ravel(), close=F2[a - had:b - had].ravel(), strong=F3[a - had:b - had], art=art[a:b], kin=np.array(kin[a:b], 'u4'),
+                    again=np.array([v for i, (_, _, c) in enumerate(mine) if plain(c) in ids for v in (i, ids[plain(c)][0])], 'u4'),
                     id=np.frombuffer(bytes.fromhex(''.join(c['id'].replace('-', '') for _, _, c in mine)), 'u1'), set=u('u2', lambda l, c: at[0][c['set']]),
                     name=u('u4', lambda l, c: at[1][c['name']]), lang=u('u1', lambda l, c: at[2][c['lang']]), kind=u('u1', lambda l, c: kind(c)), day=u('u2', lambda l, c: day(c['rel'])),
                     look=u('u4', lambda l, c: l[0]), back=np.array([v for i, (_, l, _) in enumerate(mine) if len(l) > 1 for v in (i, l[1])], 'u4'))
         parts.append({**fresh(f'part-{len(parts):03d}', data), 'looks': b - a, 'prints': len(mine)})
-    save('known.gz', pack(looks=np.array(list(keys), 'u8'), lookart=art, arts=np.array(list(arts), 'u8'), art=np.array(list(arts.values()), 'u4')))
+    save('known.gz', pack(looks=np.array(list(keys), 'u8'), lookart=art, arts=np.array(list(arts), 'u8'), art=np.array(list(arts.values()), 'u4'), kin=np.array(kin, 'u4'),
+                          late=np.frombuffer(bytes.fromhex(''.join(sorted(late))), 'u1')))
     index = {'format': FORMAT, 'version': version, 'date': datetime.date.today().isoformat(), 'looks': sum(p['looks'] for p in parts), 'prints': sum(p['prints'] for p in parts),
              'basis': fresh('basis', basis), 'parts': parts, 'sets': dict(sorted(sets.items(), key=lambda s: s[1][2], reverse=True))}
     with open(f'{out}/library.json', 'w') as f:
@@ -355,7 +404,9 @@ def main(out, published, prints, pictures):
     print(index['looks'], 'looks and', index['prints'], 'prints in', len(parts), 'parts,', round(sum(p['bytes'] for p in parts) / 1e6, 1), 'MB')
 
 
-ALIKE = .94
+# How alike two pictures are, 0 to 1. From ALIKE on it is one picture with two ids. Below UNLIKE a print needs a look of its own: from poor photos
+# only half of the cards were known by a look that was less than .6 like them, nearly all from .8 on, and all by their own.
+ALIKE, UNLIKE = .94, .8
 
 if __name__ == '__main__':
     args = sys.argv[1:]

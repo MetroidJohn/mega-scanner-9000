@@ -65,7 +65,7 @@ Cards, pictures and TCGplayer's market prices are from [Scryfall](https://scryfa
 
 The Actions of this repository prepare what the app reads, each in a branch of its own:
 
-- `library`: a small fingerprint of every paper card there is, about 12 MB in all. `tools/library.py` adds new cards once a week, from Scryfall's list and small pictures.
+- `library`: a small fingerprint of every paper card there is, about 12 MB in all. `tools/library.py` adds new cards once a week, from Scryfall's list and small pictures. Reprints with the same picture share a fingerprint, unless they look clearly different, like an old card in a frame of another color.
 - `prices`: the lowest TCGplayer listing of each card and the usual price of every sealed box, once a day, by `tools/lowest_prices.py`.
 - `lists`: which product lists of each shop hold its Magic boxes and decks, once a day, by `tools/find_lists.mjs`.
 - `cards`: which product page each shop has for each Magic card, once a week, by `tools/find_cards.mjs`, from the lists of pages that the shops publish for search engines.
