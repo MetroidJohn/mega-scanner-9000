@@ -5,7 +5,9 @@
 HISTORY_DIR is a copy of the `history` branch and is updated in place. MARKET_JSON is what lowest_prices.py found today.
 
 If HISTORY_DIR has no history yet, it is filled from the price archive of tcgcsv.com, which goes back to February 8, 2024. That archive
-is meant to be downloaded once and kept, so this must never become a routine: later days come from the daily prices, without a request.
+is meant to be downloaded once and kept, and slowly: it answers "too many requests" to 50 days in three minutes. So this takes one day every
+ten seconds, the newest first, and todo.json lists the days that are still to come. If the site wants us to stop, what we have is saved,
+and the next run goes on from there. No day is asked for twice, and once all are here, new days come only from the daily prices.
 
 For every 1000 TCGplayer product ids there are two files of the same form, base/N.json and tail/N.json:
 {"base": day, "days": [day, ...], "cards": {"id": [[cents, ...], [cents, ...]]}}. The two lists are regular and foil, with one number for each
@@ -15,7 +17,7 @@ of `days`, 0 for no price, and an empty list if there never was one. A day is a 
 import array, datetime, glob, json, os, shutil, subprocess, sys, tempfile, time, urllib.error, urllib.request
 
 SITE = os.environ.get('TCGCSV', 'https://tcgcsv.com/')
-MIN_DAYS = int(os.environ.get('MIN_DAYS', 70))  # fewer than this from the archive means that something is wrong
+PAUSE = float(os.environ.get('PAUSE', 10))  # seconds between two days of the archive
 START = datetime.date(2024, 2, 8)
 EPOCH = datetime.date(1970, 1, 1)
 folder, market = sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None
@@ -29,6 +31,10 @@ def kept(day, today):
     return day % 7 in (0, 2, 4) if age <= 91 else day % 7 == 0 if age <= 371 else day % 28 == 0
 
 
+class Busy(Exception):
+    """The site wants us to stop for now."""
+
+
 def get(path):
     for attempt in range(4):
         try:
@@ -36,6 +42,8 @@ def get(path):
             with urllib.request.urlopen(req, timeout=60) as r:
                 return r.read()
         except urllib.error.HTTPError as e:
+            if e.code == 429:
+                raise Busy
             if e.code in (403, 404):
                 return None
             error = e
@@ -126,29 +134,50 @@ if market and os.path.exists(market):
     day = number(datetime.date.fromisoformat(found['day']))
     today = {(int(i), foil): cents for i, both in found['prices'].items() for foil, cents in enumerate(both) if cents}
 
-if not os.path.isdir(f'{folder}/base'):
+TODO = f'{folder}/todo.json'
+fresh = not os.path.isdir(f'{folder}/base')
+if fresh:
     last = day or number(datetime.date.fromisoformat(get('last-updated.txt').decode().strip()[:10]))
-    old, wanted = History(), [d for d in range(number(START), last + 1) if kept(d, last)]
-    print('Reading', len(wanted), 'days from the archive, once')
-    for d in wanted:
-        if d == day:
-            continue
-        # A day that is missing is replaced by the next one, if that is not wanted anyway.
-        for other in range(d, d + 4):
-            if other > last or (other != d and other in wanted):
-                break
-            time.sleep(1)
-            prices = archived(other)
-            if prices:
-                old.add(other, prices)
-                break
-        else:
-            print('Nothing around', date_of(d))
-    if len(old.days) < MIN_DAYS:
-        sys.exit(f'Only {len(old.days)} days found, which looks wrong. Nothing was saved.')
-    parts = old.write('base', old.days[-1])
-    History().write('tail', old.days[-1], parts)
-    print(len(old.days), 'days,', len(old.lists), 'lists of prices in', len(parts), 'files')
+    todo = [d for d in range(last, number(START) - 1, -1) if kept(d, last) and d != day]
+else:
+    with open(TODO) as f:
+        todo = json.load(f)
+if todo:
+    print(len(todo), 'days to get from the archive')
+    older, asked = History(), set(todo)  # `older` runs backwards while it grows
+    try:
+        while todo:
+            # A day that the archive does not have is replaced by the next one, if that is not wanted anyway.
+            for other in range(todo[0], todo[0] + 4):
+                if other != todo[0] and other in asked:
+                    break
+                time.sleep(PAUSE)
+                prices = archived(other)
+                if prices:
+                    older.add(other, prices)
+                    break
+            else:
+                print('Nothing around', date_of(todo[0]))
+            todo.pop(0)
+    except (Busy, OSError) as e:
+        print('Stopped,', len(todo), 'days are left for the next time:', type(e).__name__)
+    if older.days:
+        older.even()
+        newer, base = (History(), None) if fresh else History.read('base')
+        both = History()
+        both.days = older.days[::-1] + newer.days
+        none = lambda h: array.array('i', [0] * len(h.days))
+        both.lists = {k: older.lists.get(k, none(older))[::-1] + newer.lists.get(k, none(newer)) for k in older.lists.keys() | newer.lists.keys()}
+        if fresh:
+            base = both.days[-1]
+        parts = both.write('base', base)
+        after = History() if fresh else History.read('tail')[0]
+        after.write('tail', base, parts)
+        print(len(older.days), 'days added, now', len(both.days), 'days and', len(both.lists), 'lists of prices in', len(parts), 'files')
+    elif fresh:
+        sys.exit('Nothing came from the archive, so nothing was saved.')
+    with open(TODO, 'w') as f:
+        json.dump(todo, f)
 
 tail, base = History.read('tail')
 if day and day > base and day % 7 in (0, 2, 4) and day not in tail.days:
