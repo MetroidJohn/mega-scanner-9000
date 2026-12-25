@@ -4,6 +4,7 @@
 //   start(toast, settings)  puts the button for the sound into the camera view. Once, when the app starts
 //   photo(read)             a photo was just taken with the camera: a soft click now, and the answer once it has been read
 //   batch(reads)            several pictures were chosen: one answer for all, by sound only, once the last has been read
+//   capture()               the auto scanner captured a card: a ping
 //
 // `read` is a promise of the page's pockets, as a scan keeps them, or of nothing if there was no page to keep. The answers:
 //   good  all cards were recognized: a ping, and their pockets light up green
@@ -90,7 +91,7 @@ export function start(toast, settings) {
     if (next === 'off') hush(); else play('good');
     try { settings.set('sound', next); } catch { /* storage full: until the app is closed */ }
   };
-  for (const id of ['camStart', 'shoot', 'pick']) $(id).addEventListener('click', () => { if (choice !== 'off') tryWake(); if (choice === 'own') load(); });
+  for (const id of ['camStart', 'shoot', 'pick', 'layout']) $(id).addEventListener('click', () => { if (choice !== 'off') tryWake(); if (choice === 'own') load(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) rest(); else if (audio && choice !== 'off') tryWake(); });
 }
 
@@ -118,3 +119,12 @@ const answer = (reads, inView) => turn = turn.then(async () => {
 }).catch(() => {});
 export function photo(read) { light(); play('shot'); answer([read], true); }
 export const batch = reads => { answer(reads, false); };
+// Cards that are captured at the same moment are heard one after the other, like coins, but no more than a second of them. The clip is too long for
+// that, so it only starts again when it is over.
+let free = 0;
+export function capture() {
+  const own = choice === 'own' && clip, now = performance.now(), at = Math.max(now, free);
+  navigator.vibrate?.(25);
+  if (at - now > (own ? 0 : 1000)) return;
+  free = at + (own ? 1000 * Math.min(2, clip.duration) : 120); setTimeout(() => play('good'), at - now);
+}

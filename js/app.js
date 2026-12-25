@@ -11,7 +11,9 @@ import { shows, quality, merge, doubt, missing, front, BASIC } from './pages.js'
 import { relight, poor } from './light.js';
 import { SHOPS, FACE_TO_FACE, LINKS, delivered, readShop, bySet, indexSets, matchShop, deckTitle } from './boxshops.js';
 import { apply, slotCentre, CARD_W, CARD_H } from './recognize.js';
-import { startCamera, cameraOn, setShape, grab } from './camera.js';
+import { startCamera, cameraOn, setShape, grab, view } from './camera.js';
+import * as scanner from './auto.js';
+import { autoView } from './autoview.js';
 import * as signal from './signal.js';
 import { keepFresh } from './update.js';
 import { VERSION } from './version.js';
@@ -26,12 +28,15 @@ const toast = t => { const e = $('toast'); e.textContent = t; e.classList.add('s
 
 let set = null, owned = new Map(), scans = [], filter = 'all', waiting = 0;
 // Every set you own cards from, loaded only for "All my sets": { sets: [{ code, name, cards }], home: card id -> set, usd, low, places }.
-let everything = false, library = null;
+let everything = false, library = null, room = 300; // room: how many tiles of a long list are drawn
 // "Any set": pages whose cards can be from different sets. On every page, a pocket names its card by its place in the list of the
 // page's set, or by its Scryfall id if it is from another set (see anyset.js). `guests` are those cards, `others` the pages that
 // do not belong to the open set.
 const anySet = { code: ANY, name: 'Any set', cards: [], entries: [] }, mixed = s => s.set === ANY, guests = new Map();
 let others = [];
+// Pages that were scanned with "To Collection" off are in neither. They are only shown, and nothing on them counts until you add them (`out` on
+// the page, see store.js). `fresh`: the ids of the pages scanned since the app was opened, which are in view whatever set is open.
+let tray = [], collect = settings.get('collect') === '1'; const fresh = new Set();
 const cardAt = p => typeof p === 'string' ? guests.get(p) : set.cards[p];
 const homeOf = c => library?.home.get(c.id) || (c.set && c.set !== set?.code ? { code: c.set, name: c.sn, cards: [c], entries: [], part: true } : set);
 const worker = new Worker('js/worker.js', { type: 'module' }), jobs = new Map();
@@ -67,23 +72,25 @@ async function together(job) {
 // Everything as it is stored.
 async function reload() {
   owned = new Map((await db.all('owned')).map(o => [o.id, o]));
-  const all = (await db.all('scans')).sort((a, b) => b.id - a.id);
-  scans = all.filter(s => s.set === set?.code); others = all.filter(s => s.set !== set?.code);
-  for (const s of all) for (const c of s.cards || []) guests.set(c.id, c);
+  const [all, out] = (await Promise.all([db.all('scans'), db.shown()])).map(l => l.sort(newest));
+  scans = all.filter(s => s.set === set?.code); others = all.filter(s => s.set !== set?.code); tray = testing ? [] : out;
+  for (const s of [...all, ...out]) for (const c of s.cards || []) guests.set(c.id, c);
 }
+const newest = (a, b) => b.id - a.id, alive = s => scans.includes(s) || others.includes(s) || tray.includes(s);
+const forget = s => { const rest = l => l.filter(o => o !== s); scans = rest(scans); others = rest(others); tray = rest(tray); };
 // A scan adds a card only if it was not owned yet, so scanning a page twice never double counts. If a pocket turns out to hold
 // something else, the card it added goes again, unless another pocket has it too.
 // The other pockets that hold this card, on any page of any set.
 async function elsewhere(c, slot) {
   const code = c.set || homeOf(c).code, home = code === set.code ? set : await setOf(code), at = home?.cards.findIndex(o => o.id === c.id) ?? -1;
-  return [...scans, ...others].flatMap(page => page.slots.filter(x => x !== slot && x.status === 'sure' && (x.card === c.id || (page.set === code && x.card === at))).map(slot => ({ page, slot })));
+  return [...scans, ...others, ...tray].flatMap(page => page.slots.filter(x => x !== slot && x.status === 'sure' && (!page.out || x.added != null) && (x.card === c.id || (page.set === code && x.card === at))).map(slot => ({ page, slot })));
 }
 // A set that is not on this phone is kept with only the cards you have, until you choose it for scanning.
 async function adopt(card) { const s = addCard(await setOf(card.set), card); if (s) await put('sets', s); }
 // On pages without a set, `each` pocket is a copy of its own, so a second one counts too. `one` on the pocket says that it did. `twin` is
 // the same pocket on the same page scanned with its set, if that has stood for this card so far (see twinOf): from now on this one does.
 async function record(slot, pos, each = false, twin = null) {
-  const was = cardAt(slot.card ?? slot.added);
+  const was = cardAt(slot.added ?? slot.card);
   if (slot.added != null && slot.added !== pos) await takeBack(slot);
   if (typeof pos === 'string') await adopt(cardAt(pos));
   if (pos != null && slot.added !== pos) {
@@ -98,11 +105,13 @@ async function record(slot, pos, each = false, twin = null) {
   }
   slot.card = pos;
 }
+// Says which card is in a pocket of page `s`. If the page is only shown, that counts nothing, unless this one card was added by itself.
+const mark = (s, slot, pos, each, twin) => s.out && slot.added == null ? void (slot.card = pos) : record(slot, pos, each || s.out, twin);
 const twinOf = (own, i, id) => { const x = own?.page.slots[i]; return x?.added != null && own.slots[i].status === 'sure' && own.slots[i].card === id ? { page: own.page, slot: x } : null; };
 // The page of a set that is this very page without one, with its cards named by their ids, or null.
 async function ownPage(s) {
   const lists = new Map((await db.all('sets')).map(l => [l.code, l.cards]));
-  return pockets(s) === 1 ? null : likest([...scans, ...others].filter(o => !mixed(o)).map(o => byId(o, lists)), s);
+  return s.auto || single(s) ? null : likest([...scans, ...others].filter(o => !mixed(o)).map(o => byId(o, lists)), s);
 }
 async function takeBack(slot) {
     const c = cardAt(slot.added), o = c && owned.get(c.id);
@@ -172,13 +181,22 @@ async function refreshPrices(force) {
 }
 
 // ---------- scanning ----------
-// Binder page shape as [across, down], remembered per set. 1 by 1 is for single cards. Scans made before this choice existed are 3 by 3.
-const LAYOUTS = [[3, 3], [4, 3], [1, 1]];
-let layout = LAYOUTS[0];
-const gridOf = s => s.grid || LAYOUTS[0], pockets = s => gridOf(s)[0] * gridOf(s)[1];
+// Binder page shape as [across, down], remembered per set. 1 by 1 is for single cards. Scans made before this choice existed are 3 by 3, and
+// some are of pages of 4 by 3. With AUTO, whatever lies on the table is captured (see "the auto scanner"), whatever set is open.
+const LAYOUTS = [[3, 3], [1, 1]], AUTO = 'auto';
+let layout = LAYOUTS[0], auto = settings.get('auto') === '1';
+const gridOf = s => s.grid || LAYOUTS[0], pockets = s => gridOf(s)[0] * gridOf(s)[1], single = s => !s.auto && pockets(s) === 1;
 function useLayout(g) {
-  layout = g; setShape(g);
-  for (const b of $('layout').children) b.classList.toggle('on', b.dataset.g === g.join());
+  auto = g === AUTO; if (!auto) layout = g;
+  setShape(auto ? null : g); document.body.classList.toggle('auto', auto);
+  for (const b of $('layout').children) { const on = b.dataset.g === String(g); b.classList.toggle('on', on); b.ariaPressed = String(on); }
+  invite();
+}
+// What stands where the camera's picture will be.
+function invite() {
+  if (!set || cameraOn()) return;
+  $('camText').textContent = testing ? 'Scanning is off during the test.' : auto ? 'Lay your cards on the table any way you like and hold the phone above them. Every card is captured by itself.' : single({ grid: layout }) ? 'Fit the card in the frame with the phone flat above it.' : 'Fit the page in the grid with the phone flat above it.';
+  $('camStart').hidden = !!testing;
 }
 const MAX = 1280, SHARP = 2200; // longest side in pixels, of the copy that is read and of the photo that is kept
 function shrink(src, w, h, most = MAX) {
@@ -190,17 +208,19 @@ async function recognize(canvas, start, grid, code) {
   if ((code === ANY || grid.join() === '1,1') && !ready && !await openLibrary()) throw new Error('This needs the card library. Scan the page again when you have it.');
   await ready?.catch(() => {});
   const img = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
-  return ask({ code, pixels: img.data.buffer, width: img.width, height: img.height, grid, start, next: scans[0]?.start != null ? scans[0].start + pockets(scans[0]) : 0 }, [img.data.buffer]);
+  const before = [...tray.filter(s => s.set === code), ...scans].sort(newest)[0];
+  return ask({ code, pixels: img.data.buffer, width: img.width, height: img.height, grid, start, next: before?.start != null ? before.start + pockets(before) : 0 }, [img.data.buffer]);
 }
 let coming = 0; // photos chosen but not handed over yet
 const pagesLeft = () => waiting + coming, busyText = () => pagesLeft() ? `Reading ${pagesLeft()} page${pagesLeft() > 1 ? 's' : ''}…` : '', showBusy = () => { $('busy').textContent = busyText(); };
 // Changes to pages are made one after the other, because each looks at what is there.
 let queue = Promise.resolve();
 const inTurn = job => queue = queue.then(job, job);
-// The photo that is kept is sharper than the copy that is read, so that single cards can be shown from it.
-function take(src, w, h, grid = layout) {
+// The photo that is kept is sharper than the copy that is read, so that single cards can be shown from it. `into`: whether the page goes into the
+// collection. That is as the switch was when the photo was taken, however long the reading takes.
+function take(src, w, h, grid = layout, into = collect) {
   const sharp = shrink(src, w, h, SHARP), photo = new Promise(ok => sharp.toBlob(ok, 'image/jpeg', .8));
-  return { photo, read: scan(shrink(sharp, sharp.width, sharp.height), photo, grid) };
+  return { photo, read: scan(shrink(sharp, sharp.width, sharp.height), photo, grid, into) };
 }
 // Pockets as the library describes them become pockets of a page: each picture is taken for its likeliest printing.
 function named(found, home, know) {
@@ -208,7 +228,7 @@ function named(found, home, know) {
   const name = c => { guests.set(c.id, c); know.set(c.id, c); return c.id; };
   return found.map((x, i) => {
     const b = best[i], first = b && name(b.card), rest = (x.candidates || []).map(c => [pick([{ status: 'check', prints: c.prints }])[0], c.score]).filter(([p]) => p).map(([p, score]) => ({ card: name(p.card), score }));
-    return { status: b ? x.status : 'empty', card: b && x.status !== 'empty' ? first : null, behind: null, expected: null, score: x.score, margin: x.margin, pose: x.pose, contrast: x.contrast && Math.round(x.contrast * 100) / 100, ...(b?.others ? { others: b.others, among: b.among } : {}),
+    return { status: b ? x.status : 'empty', card: b && x.status !== 'empty' ? first : null, behind: null, expected: null, score: x.score, margin: x.margin, pose: x.pose, contrast: x.contrast && Math.round(x.contrast * 100) / 100, clear: x.clear && Math.round(x.clear * 1000) / 1000, ...(b?.others ? { others: b.others, among: b.among } : {}),
       candidates: b ? [{ card: first, score: x.score }, ...rest.filter(c => c.card !== first)].slice(0, 6) : rest };
   });
 }
@@ -221,7 +241,7 @@ function fillIn(r, home, know) {
 }
 const cardsOn = (slots, know) => [...know.values()].filter(c => slots.some(x => x.card === c.id || x.candidates?.some(k => k.card === c.id)));
 const DROPPED = 'That page was dropped because the set changed. Scan it again.', NOTHING = 'No binder page found. Get every pocket in frame, check the page shape, and try again.';
-async function file(r, photo, grid, home) {
+async function file(r, photo, grid, home, into) {
   if (set.code !== home && !r.any) throw new Error(DROPPED);
   const know = new Map(), s = { id: Date.now() + Math.random(), set: home, photo, grid, map: r.map };
   if (r.any) { // A page without a set, or one where nothing fits the open set
@@ -236,23 +256,70 @@ async function file(r, photo, grid, home) {
   }
   const doubtful = s.slots.flatMap((x, i) => { const { among } = x; delete x.among; return among && x.status === 'sure' ? [[i, among]] : []; });
   if (know.size) s.cards = cardsOn(s.slots, know);
-  if (mixed(s)) { const slots = await fileMixed(s); tellSets(s, doubtful).catch(() => {}); return slots; }
-  const lists = new Map([[home, set.cards]]), told = byId(s, lists), placed = o => o.start != null && o.startSure, fits = scans.filter(o => gridOf(o).join() === grid.join() && !mixed(o));
-  // The same place in the set, or the same cards if one of the two photos did not tell the place.
-  const before = (placed(s) && fits.find(o => placed(o) && o.start === s.start)) || likest(fits.filter(o => !placed(o) || !placed(s)).map(o => byId(o, lists)), told)?.page;
-  if (before && placed(before) && !placed(s)) { Object.assign(s, { start: before.start, startSure: true }); s.slots.forEach((x, i) => { x.expected = before.slots[i].expected; }); }
-  if (before) await bringOver(before, s);
-  const twins = others.filter(o => mixed(o) && !o.known && samePage(o, told));
-  await together(async () => {
-    for (const o of twins) await align(o, told, set);
-    if (before) { await del('scans', before.id); scans = scans.filter(o => o !== before); }
-    for (const slot of s.slots) if (slot.status === 'sure') { const p = slot.card; slot.card = null; await record(slot, p); }
-    scans.unshift(s); await put('scans', s);
-  });
+  await (into ? keep(s) : lay(s));
+  const card = mixed(s) && single(s) && s.slots[0].status === 'sure' && cardAt(s.slots[0].card);
+  if (card) toast(`${front(card)}, ${card.sn}${s.out ? '' : ': added'}.`);
+  else if (mixed(s) && set !== anySet) toast(`These cards are not from ${set.name}${s.out ? '' : ', but they are in My Collection now'}.`);
   arrived(s); tellSets(s, doubtful).catch(() => {});
   if (s.cards) priceGuests(s.cards).then(drawScans);
   return s.slots;
 }
+// The same page of the open set among `pages`, scanned before: the same place in the set, or the same cards if one of the two photos did not
+// tell the place. If only that one did, `s` is told too.
+const placed = s => s.start != null && s.startSure, listed = s => new Map([[s.set, set.cards]]);
+function sameAs(s, pages) {
+  const lists = listed(s), fits = pages.filter(o => o.set === s.set && gridOf(o).join() === gridOf(s).join());
+  const before = (placed(s) && fits.find(o => placed(o) && o.start === s.start)) || likest(fits.filter(o => !placed(o) || !placed(s)).map(o => byId(o, lists)), byId(s, lists))?.page;
+  if (before && placed(before) && !placed(s)) { Object.assign(s, { start: before.start, startSure: true }); s.slots.forEach((x, i) => { x.expected = before.slots[i].expected; }); }
+  return before;
+}
+// Puts a page into the collection: one that was just scanned with "To Collection" on, or one that was only shown so far. Both count the same. If the
+// same page is still shown from a scan before, that one makes way for it.
+async function keep(s) {
+  if (!mixed(s) && s.set !== set.code) throw new Error('The set was changed meanwhile. Try again.');
+  const old = shownAs(s);
+  if (old) { await bringOver(old, s); s.no ||= old.no; heirs.set(old, s); }
+  forget(s); delete s.out;
+  try { await (s.auto ? fileAuto(s) : mixed(s) ? fileMixed(s, old) : filePage(s, old)); } catch (e) { await reload(); throw e; }
+}
+// The page that is shown already and is the same as this one, or null. A single card may be another copy.
+function shownAs(s) {
+  const pages = tray.filter(o => o !== s && o.set === s.set);
+  return s.auto || single(s) ? null : mixed(s) ? likest(pages, s) : sameAs(s, pages) || null;
+}
+const leave = async s => { if (s) { forget(s); await del('scans', s.id); } };
+async function filePage(s, old) {
+  const told = byId(s, listed(s)), before = sameAs(s, scans);
+  if (before) await bringOver(before, s);
+  const twins = others.filter(o => mixed(o) && !o.known && samePage(o, told));
+  await together(async () => {
+    for (const o of twins) await align(o, told, set);
+    await leave(before); await leave(old);
+    for (const slot of s.slots) if (slot.status === 'sure') await record(slot, slot.card);
+    scans.push(s); scans.sort(newest); await put('scans', s);
+  });
+}
+// Only shows a page. The same one scanned again takes the place of the first, also for a tap that was meant for that one (`heirs`). And all pages
+// are read anew when a set is opened, so a page is known by its id.
+const heirs = new WeakMap(), latest = s => heirs.has(s) ? latest(heirs.get(s)) : [...tray, ...scans, ...others].find(o => o.id === s.id) || s;
+async function lay(s) {
+  if (!mixed(s) && s.set !== set.code) throw new Error(DROPPED);
+  const before = shownAs(s);
+  s.out = true;
+  if (mixed(s)) s.no = before?.no || nextNo();
+  if (before) { await bringOver(before, s); heirs.set(before, s); }
+  await together(async () => {
+    await leave(before);
+    // A card that was added by itself is in the collection. If this photo shows another one there, that one is.
+    for (const x of s.slots) if (x.status === 'sure' && x.added != null) await record(x, x.card, true);
+    tray.push(s); tray.sort(newest); await put('scans', s);
+    if (inBinder(s)) for (const [page, next] of [[pageNo(s.no - 1), s], [s, pageNo(s.no + 1)]]) if (page?.out && next) await emptyPockets(page, next);
+  });
+}
+// Pages with cards from any set are numbered as they come. Those from a binder can show the next page through an empty pocket.
+const inBinder = s => mixed(s) && !s.auto && !single(s), mixedPages = () => set === anySet ? scans : others;
+const nextNo = () => Math.max(0, ...[...scans, ...others, ...tray].filter(mixed).map(o => o.no || 0)) + 1;
+const pageNo = no => [...mixedPages(), ...tray].find(o => inBinder(o) && o.no === no);
 // `o` was scanned without its set, and `own` is the same page with its set, `from`. The cards of `o` stay counted there, but where one was
 // taken for that of another set, it is of this one. Returns whether there was any.
 async function align(o, own, from) {
@@ -273,24 +340,25 @@ const buzz = s => navigator.vibrate?.(s.slots.some(x => x.status === 'check') ? 
 // the line at the bottom. So once the page is filed, the official pictures are fetched and compared with the photo, about 0.3 MB for a card.
 // The pocket is corrected to the one that fits best; if that is not clear, it still says that it could be of another set. Without
 // internet, it stays as it is, and you can choose.
-async function tellSets(s, doubtful) {
-  const open = doubtful.filter(([i]) => s.slots[i].others && !s.slots[i].byHand);
+// `view`: the photo of the card alone, for one of the auto scanner's.
+async function tellSets(s, doubtful, view = null) {
+  const open = doubtful.map(([i, among]) => [s.slots[i], among, i]).filter(([x]) => x?.others && !x.byHand);
   if (!open.length || navigator.connection?.saveData) return;
   const picture = async c => { const r = await fetch(c.img.replace('/small/', '/normal/')); if (!r.ok) throw new Error(r.status); return r.blob(); };
-  const pockets = (await Promise.all(open.map(async ([slot, among]) => ({ slot, among, pose: s.slots[slot].pose, was: s.slots[slot].card, pictures: await Promise.all(among.map(picture)).catch(() => null) })))).filter(p => p.pictures);
+  const pockets = (await Promise.all(open.map(async ([x, among, i]) => ({ x, among, slot: view ? 0 : i, pose: x.pose, was: x.card, pictures: await Promise.all(among.map(picture)).catch(() => null) })))).filter(p => p.pictures);
   if (!pockets.length) return;
-  const best = await ask({ tell: { photo: s.photo, map: s.map, cols: gridOf(s)[0], pockets: pockets.map(({ slot, pose, pictures }) => ({ slot, pose, pictures })) } });
+  const best = await ask({ tell: { ...(view || { photo: s.photo, map: s.map, cols: gridOf(s)[0] }), pockets: pockets.map(({ slot, pose, pictures }) => ({ slot, pose, pictures })) } });
   await inTurn(async () => {
-    if (!scans.includes(s) && !others.includes(s)) return;
-    const own = mixed(s) && !s.known ? await ownPage(s) : null;
+    if (!alive(s)) return;
+    const own = mixed(s) && !s.known && !s.out ? await ownPage(s) : null;
     await together(async () => {
-      for (const [n, { slot, among, was }] of pockets.entries()) {
-        const x = s.slots[slot], c = among[best[n].best];
-        if (!c || x.status !== 'sure' || x.byHand || x.card !== was) continue; // not clear, or changed meanwhile
+      for (const [n, { x, slot, among, was }] of pockets.entries()) {
+        const c = among[best[n].best];
+        if (!c || x.status !== 'sure' || x.byHand || x.card !== was || !s.slots.includes(x)) continue; // not clear, or changed meanwhile
         if (best[n].sure) delete x.others;
         if (c.id === was) continue;
         guests.set(c.id, c); s.cards = [...(s.cards || []).filter(o => o.id !== c.id), c];
-        await record(x, c.id, mixed(s) && !s.known, twinOf(own, slot, c.id));
+        await mark(s, x, c.id, mixed(s) && !s.known, twinOf(own, slot, c.id));
         x.candidates = x.candidates.map(k => k.card === was ? { ...k, card: c.id } : k);
       }
       await put('scans', s);
@@ -301,17 +369,17 @@ async function tellSets(s, doubtful) {
 // A card that is seen through an empty pocket was counted on both pages. It stays counted on the one it is in.
 async function emptyPockets(page, next) {
   const through = seenThrough(page, next);
-  for (const i of through) { const x = page.slots[i], card = x.card; await record(x, null); Object.assign(x, { status: 'behind', behind: card }); delete x.others; }
+  for (const i of through) { const x = page.slots[i]; Object.assign(x, { status: 'behind', behind: x.card }); delete x.others; await mark(page, x, null); }
   if (through.length) await put('scans', page);
 }
 // The same for pages from before the app knew this, or from a backup that is that old.
 const checkEmptyPockets = () => inTurn(async () => {
-  const pages = [...scans, ...others].filter(s => mixed(s) && pockets(s) > 1).sort((a, b) => a.no - b.no), pairs = pages.map((s, i) => [s, pages[i + 1]]).filter(([s, next]) => next?.no === s.no + 1 && seenThrough(s, next).length);
+  const pages = [...scans, ...others].filter(inBinder).sort((a, b) => a.no - b.no), pairs = pages.map((s, i) => [s, pages[i + 1]]).filter(([s, next]) => next?.no === s.no + 1 && seenThrough(s, next).length);
   if (!pairs.length) return;
-  const count = () => [...owned.values()].reduce((t, o) => t + o.n + o.f, 0), was = count();
+  const was = copies();
   await together(async () => { for (const [s, next] of pairs) await emptyPockets(s, next); });
   drawScans(); if (everything) { await loadLibrary(); } drawCards();
-  const less = was - count();
+  const less = was - copies();
   if (less) toast(`${many(less, 'card')} had been counted twice, because ${less === 1 ? 'it shows' : 'they show'} through an empty pocket. That is put right now.`);
 }).catch(() => { /* next time */ });
 // A page with all its cards named by their ids, with candidates.
@@ -330,53 +398,132 @@ function samePrints(before, s) {
   s.cards = [...s.cards || [], ...(before.cards || []).filter(c => !ids.has(c.id) && s.slots.some(x => x.card === c.id))];
 }
 function arrived(s) {
-  lastPage = s; drawScans(); buzz(s);
+  last = [s]; fresh.add(s.id); drawScans(); buzz(s);
   if (cameraOn()) $('camStop').dataset.n = ++shots;
 }
-async function fileMixed(s) {
+async function fileMixed(s, old) {
+  s.no ||= nextNo();
   // The same page again is not counted again, also if it was scanned with its own set open. A single card is: it may be another copy.
-  const here = set === anySet ? scans : others, one = pockets(s) === 1;
-  s.no = Math.max(0, ...here.filter(mixed).map(o => o.no || 0)) + 1;
-  const before = one ? null : likest(here.filter(mixed), s), own = await ownPage(s);
+  const one = single(s), before = one ? null : likest(mixedPages().filter(mixed), s), own = await ownPage(s);
   s.known = before ? before.known : !!own;
   if (before) await bringOver(before, s);
   else if (own) samePrints(own, s);
   s.no = before?.no || s.no;
   await together(async () => {
-    if (before) { await del('scans', before.id); here.splice(here.indexOf(before), 1); }
-    for (const [i, slot] of s.slots.entries()) if (slot.status === 'sure') { const p = slot.card; slot.card = null; await record(slot, p, !s.known, slot.added === p ? null : twinOf(own, i, p)); }
-    here.unshift(s); await put('scans', s);
-    const at = no => here.find(o => mixed(o) && pockets(o) > 1 && o.no === no);
-    if (!one) for (const [page, next] of [[at(s.no - 1), s], [s, at(s.no + 1)]]) if (page && next) await emptyPockets(page, next);
+    await leave(before); await leave(old);
+    for (const [i, slot] of s.slots.entries()) if (slot.status === 'sure') await record(slot, slot.card, !s.known, slot.added === slot.card ? null : twinOf(own, i, slot.card));
+    mixedPages().push(s); mixedPages().sort(newest); await put('scans', s);
+    if (!one) for (const [page, next] of [[pageNo(s.no - 1), s], [s, pageNo(s.no + 1)]]) if (page && !page.out && next) await emptyPockets(page, next);
   });
-  const [first] = s.slots, card = first.status === 'sure' && cardAt(first.card);
-  if (one && card) toast(`${front(card)}, ${card.sn}: added.`);
-  else if (set !== anySet) toast(`These cards are not from ${set.name}. They are in your collection now, and the page is under \u201cAny set\u201d.`);
-  arrived(s);
-  priceGuests(s.cards).then(drawScans);
-  return s.slots;
 }
+// Every card that the auto scanner captured is one more copy.
+const fileAuto = s => together(async () => {
+  for (const x of s.slots) if (x.status === 'sure') await record(x, x.card, true);
+  mixedPages().push(s); mixedPages().sort(newest); await put('scans', s);
+});
 // Scanned again: the new page replaces the old one, but not what was known, nor any photo that was better.
 async function bringOver(before, s) {
   if (mixed(s)) samePrints(before, s);
   const better = merge(before.slots, s.slots);
   if (before.cards) { const ids = new Set((s.cards || []).map(c => c.id)); s.cards = [...s.cards || [], ...before.cards.filter(c => !ids.has(c.id))]; }
   if (!better.length) return;
-  const cut = await crops(before);
+  const cut = await crops(before, better);
   for (const i of better) { const o = before.slots[i]; Object.assign(s.slots[i], { shotScore: quality(o), shot: o.shot || await new Promise(ok => cut(i, 504).toBlob(ok, 'image/jpeg', .85)) }); }
   cut.done();
 }
-async function scan(canvas, shot, grid) {
+async function scan(canvas, shot, grid, into) {
   const home = set.code;
   waiting++; showBusy();
   try {
     const [r, photo] = await Promise.all([recognize(canvas, null, grid, home), shot]);
-    return await inTurn(() => file(r, photo, grid, home));
+    return await inTurn(() => file(r, photo, grid, home, into));
+  } catch (e) { toast(e.message); } finally { waiting--; showBusy(); }
+}
+
+// ---------- the auto scanner ----------
+// auto.js watches the table and says which cards lie there, each of them once. Its cards go onto pages of their own kind (`auto`), which have no photo
+// of a page, but in every pocket the photo of that card. One that it is not sure of waits there in orange, and turns green when it is. A page takes
+// FULL cards, so that storing it again with every new one stays quick.
+const FULL = 30;
+let table = null; // while the camera watches: { engine, view, page, slots: key -> { page, slot }, told, later }
+function watchTable() {
+  if (table) return;
+  const t = table = { engine: null, view: autoView(view), page: null, slots: new Map(), told: [], later: [], seen: Date.now(), orange: 0 };
+  const label = (key, name) => { const c = cardAt(t.slots.get(key)?.slot.card), p = c && price(c); return [c ? front(c) : name, p ? money(p) : '']; };
+  const see = cards => {
+    if (table !== t) return;
+    t.view.see(cards, label);
+    const now = Date.now(), open = cards.filter(c => c.state !== 'done').length;
+    if (cards.length) t.seen = now; if (!cards.some(c => c.state === 'check')) t.orange = now;
+    t.view.say(!cards.length ? now - t.seen > 1500 ? 'Hold the phone above your cards' : '' : now - t.orange > 4000 ? 'Orange card? Tilt the phone a little, or go closer' : '');
+    if (!open) tellNext(t); // nothing to do for the reader right now
+  };
+  t.view.say('Getting ready\u2026');
+  const go = async () => {
+    if (!ready && !await openLibrary()) throw new Error('This needs the card library');
+    await ready;
+    if (table === t) t.engine = scanner.startAuto({ video: $('video'), ask, see, area: () => { const v = view(); return v && [v.x, v.y, v.w, v.h]; },
+      take: got => capture(t, got, true), doubt: got => capture(t, got, false), trouble: m => { t.view.say(m); } });
+  };
+  go().catch(e => { if (table === t) t.view.say(e.message); });
+}
+function stopTable() {
+  const t = table; if (!t) return;
+  table = null; t.engine?.stop(); t.view.close(); tellNext(t);
+}
+// Which of several printings it is takes longer to find out (see tellSets), so that waits until there is time: one of them now and then while the
+// camera watches, and the rest when it is off.
+async function tellNext(t) {
+  if (t.telling || !t.later.length) return; t.telling = true;
+  do { const { page, slot, among, view } = t.later.shift(), i = page.slots.indexOf(slot); if (i >= 0) await tellSets(page, [[i, among]], view).catch(() => {}); } while (t.later.length && table !== t);
+  t.telling = false;
+}
+// One card alone, as it is kept: straight, and without its surroundings.
+async function cutOut({ photo, map, grid = [1, 1] }, pose) { const cut = await crops({ photo, map, grid, slots: [{ pose }] }), blob = await new Promise(ok => cut(0, 504).toBlob(ok, 'image/jpeg', .85)); cut.done(); return blob; }
+// Takes in what auto.js found: a card that it is sure of, or one that it cannot tell. The same key means the same card on the table.
+const capture = (t, { key, result, photo, map }, sure, into = collect) => inTurn(async () => {
+  const was = t.slots.get(key), old = was && alive(was.page) && was.page.slots.includes(was.slot) ? was : null;
+  if (old && (!sure || old.slot.byHand || old.slot.status === 'sure')) return;
+  const know = new Map(), home = set.code === ANY ? null : set.code;
+  // The other cards of this scan help to tell from which set a card is.
+  const x = result ? named([...t.told, result], home, know).at(-1) : { status: 'check', card: null, behind: null, expected: null, candidates: [] };
+  if (sure && x.status !== 'sure') return; if (!sure) x.status = 'check'; // one good look is not enough for auto.js
+  if (sure) t.told = [...t.told, result].slice(-40);
+  const shot = await cutOut({ photo, map }, x.pose), { among } = x; delete x.among;
+  Object.assign(x, { shot, shotScore: Math.max(.5, x.score || 0), seen: sure || null });
+  let page = old?.page || t.page; const c = sure && cardAt(x.card);
+  await together(async () => {
+    if (!old && (!page || !alive(page) || page.slots.length >= FULL || !page.out !== into)) {
+      page = t.page = { id: Date.now() + Math.random(), set: ANY, auto: true, photo: null, map: null, grid: LAYOUTS[0], slots: [], cards: [], ...(into ? {} : { out: true }) };
+      const list = into ? mixedPages() : tray; list.push(page); list.sort(newest);
+    }
+    const slot = old ? Object.assign(old.slot, x) : x;
+    if (!old) page.slots.push(slot);
+    const now = [...know.values()].filter(c => c.id === x.card || x.candidates.some(k => k.card === c.id)), ids = new Set(now.map(c => c.id));
+    page.cards = [...page.cards.filter(c => !ids.has(c.id)), ...now];
+    if (sure) await mark(page, slot, x.card, true);
+    await put('scans', page); t.slots.set(key, { page, slot });
+    if (among) t.later.push({ page, slot, among, view: { photo, map, cols: 1 } });
+  });
+  last = [page]; fresh.add(page.id); drawScans();
+  if (table === t) { t.view.add(key, shot, sure, () => { const s = t.slots.get(key); if (s && alive(s.page)) fix(s.page, s.page.slots.indexOf(s.slot)); }); if (sure) { shots++; signal.capture(); } }
+  if (c) { clearTimeout(t.price); t.price = setTimeout(() => priceGuests(page.cards).then(() => { drawScans(); }), 600); }
+}).catch(e => toast(e.message));
+// The same from a photo of a table. Returns the pockets, as a scan does.
+async function takeTable(picture, into) {
+  waiting++; showBusy();
+  try {
+    if (!await openLibrary()) throw new Error('This needs the card library. Choose the photo again when you have it.');
+    await ready; const t = { page: null, slots: new Map(), told: [], later: [] }, found = await scanner.readTable({ picture, ask });
+    if (!found.length) { toast('No cards found. Take the photo from above, with all cards in it.'); return []; }
+    for (const [i, got] of found.entries()) await capture(t, { ...got, key: i }, got.sure, into);
+    if (t.page) buzz(t.page); tellNext(t);
+    return [...t.slots.values()].map(s => s.slot);
   } catch (e) { toast(e.message); } finally { waiting--; showBusy(); }
 }
 
 const num = p => p == null ? '?' : `#${cardAt(p)?.num ?? '?'}`;
-const pageName = s => pockets(s) === 1 ? `Single card ${s.no}` : `Mixed page ${s.no}`;
+const pageName = s => s.auto ? 'Auto scan' : single(s) ? `Single card ${s.no}` : `Mixed page ${s.no}`;
 const from = s => { const l = setsOn(s.slots, cardAt); return !l.length ? '' : l.length < 3 ? `: ${l.join(', ')}` : `: cards from ${l.length} sets`; };
 const title = s => mixed(s) ? `${pageName(s)}${from(s)}` : s.start == null ? 'Page order unknown' : `${s.start % pockets(s) ? '' : `Page ${s.start / pockets(s) + 1}, `}${num(s.start)} to ${num(Math.min(s.start + pockets(s) - 1, set.cards.length - 1))}`;
 // What stands for a pocket in the list: a little picture of the card in it, of the one missing from it, or of the likely one, which gets a
@@ -388,31 +535,79 @@ function mini(x) {
 }
 // The cards on a page that the app is sure of, or that you said are there.
 const cardsOnPage = s => [...new Map(s.slots.filter(x => x.status === 'sure').map(x => cardAt(x.card)).filter(Boolean).map(c => [c.id, c])).values()];
-let lastPage = null; // the last picture since the app was opened
+let last = []; // the page scanned last since the app was opened, or the pages added last
 function drawLast() {
-  const b = $('last'), cards = lastPage && (scans.includes(lastPage) || (mixed(lastPage) && others.includes(lastPage))) ? cardsOnPage(lastPage) : [];
-  if (!b) return;
+  const b = $('last'), cards = [...new Map(last.filter(s => !s.out && (scans.includes(s) || (mixed(s) && others.includes(s)))).flatMap(cardsOnPage).map(c => [c.id, c])).values()];
   b.hidden = !cards.length || !!testing;
-  if (cards.length) { b.textContent = cards.length === 1 ? 'Add this card to a folder' : `Add these ${cards.length} cards to a folder`; b.onclick = () => toFolder(cardsOnPage(lastPage), null, () => { lastPage = null; drawLast(); }); }
+  if (cards.length) { b.textContent = cards.length === 1 ? 'Add this card to a folder' : `Add these ${cards.length} cards to a folder`; b.onclick = () => toFolder(cards, null, () => { last = []; drawLast(); }); }
 }
+// The pages of the open set, and with cards of any set those that are only shown or were scanned just now.
+const inView = () => [...onlyShown(), ...scans, ...others.filter(s => mixed(s) && fresh.has(s.id))].sort(newest);
+const onlyShown = () => tray.filter(s => mixed(s) || s.set === set?.code);
 function drawScans() {
-  drawLast();
-  $('scans').replaceChildren(...scans.map(s => {
+  drawLast(); drawTray();
+  $('scans').replaceChildren(...inView().map(s => {
     // A page that looks the same stays as it is, so that its pictures do not blink with every scan.
-    const key = JSON.stringify([title(s), s.slots.map(x => [x.status, slotCard(x)?.id])]), was = drawn.get(s);
+    const key = JSON.stringify([title(s), s.out, fresh.has(s.id), s.slots.map(x => [x.status, slotCard(x)?.id, s.out && x.added != null])]), was = drawn.get(s);
     if (was?.key === key) return was.item;
     const n = k => s.slots.filter(x => x.status === k).length, unsure = n('check'), gone = n('empty') + n('behind');
     // The page itself opens with a tap on its name, and each card with one on its picture. Empty pockets are only on the page, and those to
-    // check come first, so that you need not look for them.
-    const order = [...s.slots.entries()].sort(([i, a], [j, b]) => (b.status === 'check') - (a.status === 'check') || i - j);
-    const item = el('div', { className: `scan${pockets(s) === 1 ? ' one' : ''}`, onclick: () => review(s) },
-      el('button', { className: 'about' }, el('b', { textContent: title(s) }), el('span', { textContent: `${many(n('sure'), 'card')}${mixed(s) ? gone && pockets(s) > 1 ? `, ${gone} empty` : '' : `, ${gone} missing`}` }), unsure ? el('span', { className: 'ask', textContent: `, ${unsure} to check` }) : null),
-      el('div', { className: 'strip' }, ...order.map(([i, x]) => slotCard(x) || x.status === 'check' ? el('button', { className: x.status, onclick: e => { e.stopPropagation(); fix(s, i); } }, mini(x)) : null)));
+    // check come first, so that you need not look for them. What the auto scanner captured last is in front.
+    const order = [...s.slots.entries()].sort(([i, a], [j, b]) => (b.status === 'check') - (a.status === 'check') || (s.auto ? j - i : i - j));
+    const item = el('div', { className: `scan${single(s) ? ' one' : ''}${s.out ? ' out' : ''}`, onclick: () => review(s) },
+      el('div', { className: 'title' }, el('button', { className: 'about' }, el('b', { textContent: title(s) }), el('span', { textContent: `${many(n('sure'), 'card')}${mixed(s) ? gone && !single(s) ? `, ${gone} empty` : '' : `, ${gone} missing`}` }), unsure ? el('span', { className: 'ask', textContent: `, ${unsure} to check` }) : null, !s.out && fresh.has(s.id) ? el('span', { className: 'in', textContent: 'In My Collection' }) : null),
+        s.out && addable(s) ? el('button', { className: 'add', textContent: 'Add', ariaLabel: `Add ${many(addable(s), 'card')} to My Collection`, onclick: e => { e.stopPropagation(); addPages([s]); } }) : null),
+      el('div', { className: 'strip' }, ...order.map(([i, x]) => slotCard(x) || x.status === 'check' ? el('button', { className: `${x.status}${s.out && x.added != null ? ' in' : ''}`, onclick: e => { e.stopPropagation(); fix(s, i); } }, mini(x)) : null)));
     drawn.set(s, { key, item });
     return item;
   }));
 }
 const drawn = new WeakMap(); // the pages in the list, as they were drawn last
+
+// ---------- only shown, or in the collection ----------
+// With "To Collection" off, a scan is only shown, until you add it: all that is shown, one page or one card. `addable`: how many cards of a page
+// are sure and not in the collection.
+const addable = s => s.slots.filter(x => x.status === 'sure' && x.added == null).length;
+const copies = () => [...owned.values()].reduce((t, o) => t + o.n + o.f, 0);
+function drawTray() {
+  const pages = onlyShown(), cards = pages.flatMap(s => s.slots.filter(x => x.status === 'sure' && x.added == null)).map(x => cardAt(x.card)).filter(Boolean), sum = rate ? cards.reduce((t, c) => t + (price(c) ?? 0), 0) : 0;
+  $('tray').hidden = !pages.length; $('trayAdd').hidden = !cards.length;
+  $('tray').querySelector('p').replaceChildren(...(cards.length ? [el('b', { textContent: many(cards.length, 'card') }), `${sum ? `, worth about ${money(sum)}` : ''}. Not in My Collection yet.`] : ['Nothing here has to be added.']));
+  $('trayAdd').textContent = cards.length === 1 ? 'Add it to My Collection' : 'Add all to My Collection';
+}
+// The oldest first, as they were scanned. Whatever was added or cleared meanwhile is left alone, so that a second tap does nothing.
+const addPages = pages => inTurn(async () => {
+  const todo = [...new Set(pages.map(latest))].filter(s => tray.includes(s)).sort((a, b) => a.id - b.id), was = copies(), n = todo.reduce((t, s) => t + addable(s), 0);
+  if (!todo.length) return;
+  try { for (const s of todo) { await keep(s); fresh.add(s.id); } last = todo; } finally { drawScans(); drawCards(); if (everything) refreshLibrary(); }
+  if (dlg.open) dlg.close();
+  const come = copies() - was; toast(come >= n ? `${many(come, 'card')} added to My Collection.` : come ? `${many(come, 'card')} added. You had the others already.` : n === 1 ? 'You had it already.' : 'You had them all already.');
+}).catch(e => toast(e.message));
+// One card of a page that is only shown: one more copy. When the page is added, this card is not counted again.
+const addOne = (page, slot, again) => inTurn(async () => {
+  const s = latest(page), x = s === page ? slot : s.slots[page.slots.indexOf(slot)], open = () => s === page ? again() : fix(s, s.slots.indexOf(x));
+  if (!alive(s) || !s.slots.includes(x) || x.status !== 'sure' || x.card !== slot.card) { dlg.close(); throw new Error('This page has changed meanwhile. Open it again.'); }
+  if (!s.out || x.added != null) return open(); // it was added meanwhile
+  const c = cardAt(x.card), o = owned.get(c.id) || { n: 0, f: 0 };
+  await together(async () => { if (typeof x.card === 'string') await adopt(c); await (foilOnly(c) ? setCount(c, o.n, o.f + 1, o.loose) : setCount(c, o.n + 1, o.f, o.loose)); Object.assign(x, { added: x.card, one: true }); await put('scans', s); });
+  drawScans(); drawCards(); if (everything) refreshLibrary(); toast(`${front(c)} added to My Collection.`); open();
+}).catch(e => toast(e.message));
+const refreshLibrary = () => loadLibrary().then(() => { if (!$('cards').hidden) drawCards(); }, () => {});
+// Takes a page out of the list, with its photo. With `cards`, also those it added to the collection. Returns how many that were.
+async function dropPage(s, cards) {
+  const n = cards ? s.slots.filter(x => x.added != null).length : 0;
+  if (cards) for (const x of s.slots) if (x.added != null) await record(x, null);
+  if (!mixed(s)) for (const x of s.slots) { const c = x.added != null && cardAt(x.added), o = c && owned.get(c.id); if (o) await setCount(c, o.n, o.f, (o.loose || 0) + 1); }
+  await leave(s);
+  return n;
+}
+function askClear() {
+  const pages = onlyShown(), n = pages.reduce((t, s) => t + addable(s), 0);
+  const go = () => inTurn(() => together(async () => { for (const s of pages) if (tray.includes(s)) await dropPage(s); })).then(() => { drawScans(); dlg.close(); toast('Cleared. My Collection is unchanged.'); }, e => toast(e.message));
+  if (!n) return go();
+  show('Clear what is shown?', null, el('p', { textContent: `${n === 1 ? 'This card is' : `These ${n} cards are`} not in My Collection. If you clear ${n === 1 ? 'it, it is' : 'them, they are'} gone from here, and My Collection stays as it is.` }),
+    el('div', { className: 'row' }, el('button', { className: 'primary', textContent: n === 1 ? 'Clear it' : 'Clear them', onclick: go }), el('button', { textContent: n === 1 ? 'Keep it' : 'Keep them', onclick: () => dlg.close() })));
+}
 
 // ---------- dialogs ----------
 const dlg = $('dlg');
@@ -424,17 +619,18 @@ function show(name, back, ...body) {
 dlg.onclick = e => { if (e.target === dlg) dlg.close(); };
 const pic = c => c?.img ? el('img', { src: c.img, alt: '', loading: 'lazy' }) : el('div', { className: 'noimg' });
 
-// Cuts single pockets out of a page photo and straightens them. The page's map is in pixels of the copy that was read.
-async function crops(s) {
-  const [bmp, ...earlier] = await Promise.all([s.photo, ...s.slots.map(x => x.shot)].map(b => b && createImageBitmap(b))), big = Math.max(1, Math.max(bmp.width, bmp.height) / MAX);
+// Cuts single pockets out of a page photo and straightens them. The page's map is in pixels of the copy that was read. `which`: the places of the
+// pockets that are needed, if not all.
+async function crops(s, which = [...s.slots.keys()]) {
+  const shots = s.slots.map((x, i) => which.includes(i) ? x.shot : null), [bmp, ...earlier] = await Promise.all([which.every(i => shots[i]) ? null : s.photo, ...shots].map(b => b && createImageBitmap(b))), big = bmp ? Math.max(1, Math.max(bmp.width, bmp.height) / MAX) : 1;
   const cut = (i, W = 252) => {
-    const H = W * CARD_H / CARD_W, [cx, cy] = slotCentre(i, gridOf(s)[0]), p = s.slots[i].pose || { dx: 0, dy: 0, k: 1 }, w = CARD_W * p.k / 2, h = CARD_H * p.k / 2;
+    const H = W * CARD_H / CARD_W; if (earlier[i] || !bmp) { const c = el('canvas', { width: W, height: H }), g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; if (earlier[i]) g.drawImage(earlier[i], 0, 0, W, H); return c; }
+    const [cx, cy] = slotCentre(i, gridOf(s)[0]), p = s.slots[i].pose || { dx: 0, dy: 0, k: 1 }, w = CARD_W * p.k / 2, h = CARD_H * p.k / 2;
     const [a, b, d, e] = [[-w, -h], [w, -h], [w, h], [-w, h]].map(([x, y]) => apply(s.map, cx + p.dx + x, cy + p.dy + y).map(v => v * big));
     // One card is small enough to treat as a parallelogram: how far one pixel to the right, and one down, move in the photo.
     const right = n => (b[n] - a[n] + d[n] - e[n]) / 2 / W, down = n => (e[n] - a[n] + d[n] - b[n]) / 2 / H, start = n => (a[n] + b[n] + d[n] + e[n]) / 4 - right(n) * W / 2 - down(n) * H / 2;
     const c = el('canvas', { width: W, height: H }), g = c.getContext('2d');
     g.imageSmoothingQuality = 'high';
-    if (earlier[i]) { g.drawImage(earlier[i], 0, 0, W, H); return c; }
     g.setTransform(new DOMMatrix([right(0), right(1), down(0), down(1), start(0), start(1)]).inverse());
     g.drawImage(bmp, 0, 0);
     return c;
@@ -444,12 +640,12 @@ async function crops(s) {
 }
 
 async function review(s) {
-  const crop = await crops(s);
+  const crop = await crops(s, [...s.slots.keys()].filter(i => s.slots[i].status === 'check'));
   const tiles = s.slots.map((x, i) => {
     const c = cardAt(x.card ?? x.expected), missing = x.status === 'empty' || x.status === 'behind', away = typeof x.card === 'string';
-    const label = x.status === 'check' ? 'Tap to check' : x.status === 'behind' ? mixed(s) ? `${front(cardAt(x.behind) || { name: 'A card' })} shows through from the page behind it` : `Missing. ${num(x.behind)} shows through` : missing ? mixed(s) ? '' : 'Missing' : `${mixed(s) && total(c) > 1 ? `Have ${total(c)}` : owned.get(c.id)?.f ? 'Foil' : 'Have'}${price(c) == null ? '' : `, ${money(price(c))}`}`;
+    const label = x.status === 'check' ? 'Tap to check' : x.status === 'behind' ? mixed(s) ? `${front(cardAt(x.behind) || { name: 'A card' })} shows through from the page behind it` : `Missing. ${num(x.behind)} shows through` : missing ? mixed(s) ? '' : 'Missing' : `${(s.out && x.added == null && !total(c)) ? 'New' : (mixed(s) || s.out) && total(c) > 1 ? `Have ${total(c)}` : owned.get(c.id)?.f ? 'Foil' : 'Have'}${price(c) == null ? '' : `, ${money(price(c))}`}`;
     return el('button', { className: `tile ${missing ? 'missing' : x.status}`, onclick: () => fix(s, i) },
-      x.status === 'check' ? crop(i) : pic(c), el('b', { textContent: x.status === 'check' ? `Pocket ${i + 1}` : c ? `#${c.num} ${c.name}` : 'Empty pocket' }), away && x.status === 'sure' ? el('em', { textContent: `${c.sn}${x.others ? ', or another set' : ''}` }) : null, el('em', { textContent: label }),
+      x.status === 'check' ? crop(i) : pic(c), el('b', { textContent: x.status === 'check' ? s.auto ? 'Which card?' : `Pocket ${i + 1}` : c ? `#${c.num} ${c.name}` : 'Empty pocket' }), away && x.status === 'sure' ? el('em', { textContent: `${c.sn}${x.others ? ', or another set' : ''}` }) : null, el('em', { textContent: label }),
       missing && c ? el('span', { className: 'price', textContent: price(c) == null ? 'Buy' : `Buy, ${money(price(c))}` }) : null);
   });
   const first = el('input', { value: s.start == null ? '' : set.cards[s.start]?.num ?? '', ariaLabel: 'Number of the first card on this page', size: 4 });
@@ -460,7 +656,7 @@ async function review(s) {
     try {
       const b = await createImageBitmap(s.photo), r = await recognize(shrink(b, b.width, b.height), at, gridOf(s), home);
       await inTurn(() => together(async () => {
-        if (set.code !== home || !scans.includes(s)) throw new Error('This page has changed meanwhile. Open it again.');
+        if (set.code !== home || !alive(s)) throw new Error('This page has changed meanwhile. Open it again.');
         const had = new Set(owned.keys()), know = new Map();
         fillIn(r, home, know);
         // Same place in the set: what you decided stays. Another place: the cards this page added are taken back first.
@@ -470,7 +666,7 @@ async function review(s) {
         const was = s.slots;
         if (know.size) s.cards = [...(s.cards || []).filter(c => !know.has(c.id)), ...cardsOn(r.slots, know)];
         Object.assign(s, { slots: r.slots, start: at, startSure: true, map: r.map });
-        for (let i = 0; i < r.slots.length; i++) { const next = r.slots[i], p = next.status === 'sure' ? next.card : null; next.added = was[i].added; next.card = next.status === 'check' ? next.card : null; if (next.status !== 'check') await record(next, p); }
+        for (let i = 0; i < r.slots.length; i++) { const next = r.slots[i], p = next.status === 'sure' ? next.card : null; next.added = was[i].added; if (was[i].one) next.one = true; next.card = next.status === 'check' ? next.card : null; if (next.status !== 'check') await mark(s, next, p); }
         await put('scans', s); drawScans(); review(s);
         const gone = [...had].filter(id => !owned.has(id)).length, came = [...owned.keys()].filter(id => !had.has(id)).length;
         toast(gone || came ? `Read again: ${came} added to your cards, ${gone} taken out.` : 'Read again. Your cards are unchanged.');
@@ -479,34 +675,36 @@ async function review(s) {
   };
   show(title(s), null, s.startSure || mixed(s) ? null : el('p', { className: 'note', textContent: 'This page could sit in more than one place in the set. Enter the number of its first card below, then tap Reread.' }), el('div', { className: 'pockets', style: `--cols:${gridOf(s)[0]}` }, ...tiles),
     mixed(s) ? null : el('div', { className: 'row' }, el('label', {}, 'First card number', first), el('button', { textContent: 'Reread', onclick: redo })),
-    el('div', { className: 'row' }, cardsOnPage(s).length ? el('button', { className: 'fi', textContent: 'Add to folder', onclick: () => toFolder(cardsOnPage(s), () => review(s)) }) : null, el('button', { textContent: 'Remove from list', onclick: () => mixed(s) && !s.known && s.slots.some(x => x.added != null) ? askDrop() : drop(false) })));
-  const drop = cards => inTurn(() => together(async () => {
-    const n = cards ? s.slots.filter(x => x.added != null).length : 0;
-    if (cards) for (const x of s.slots) if (x.added != null) await record(x, null);
-    if (!mixed(s)) for (const x of s.slots) { const c = x.added != null && cardAt(x.added), o = c && owned.get(c.id); if (o) await setCount(c, o.n, o.f, (o.loose || 0) + 1); }
-    scans = scans.filter(o => o !== s); await del('scans', s.id);
-    return n;
-  })).then(n => { drawScans(); drawCards(); dlg.close(); toast(n ? `Removed, with its photo and ${many(n, 'card')}.` : 'Removed, with its photo. Your cards are unchanged.'); }, e => toast(e.message));
+    el('div', { className: 'row' }, !s.out && cardsOnPage(s).length ? el('button', { className: 'fi', textContent: 'Add to folder', onclick: () => toFolder(cardsOnPage(s), () => review(s)) }) : null, s.out && addable(s) ? el('button', { className: 'primary', textContent: 'Add to My Collection', onclick: () => addPages([s]) }) : null,
+      el('button', { textContent: s.out ? 'Clear' : 'Remove from list', onclick: () => mixed(s) && !s.known && !s.out && s.slots.some(x => x.added != null) ? askDrop() : drop(false) })));
+  const drop = cards => inTurn(() => together(() => alive(s) ? dropPage(s, cards) : 0)).then(n => { drawScans(); drawCards(); dlg.close(); toast(s.out ? 'Cleared. My Collection is unchanged.' : n ? `Removed, with its photo and ${many(n, 'card')}.` : 'Removed, with its photo. Your cards are unchanged.'); }, e => toast(e.message));
   // On a page without a set, each pocket was counted as a card of its own.
   const askDrop = () => show(`Remove ${pageName(s).toLowerCase()}?`, () => review(s), el('p', { textContent: `It added ${many(s.slots.filter(x => x.added != null).length, 'card')} to your collection.` }), el('div', { className: 'opts' },
-    el('button', { className: 'opt', onclick: () => drop(true) }, el('span', {}, 'Remove the page and its cards', el('small', { textContent: 'For example to scan it again, or because the cards are gone.' }))),
-    el('button', { className: 'opt', onclick: () => drop(false) }, el('span', {}, 'Remove only the page', el('small', { textContent: 'The cards stay. If you scan the page again, they are counted again.' })))));
+    el('button', { className: 'opt', onclick: () => drop(true) }, el('span', {}, s.auto ? 'Remove the scan and its cards' : 'Remove the page and its cards', el('small', { textContent: 'For example to scan it again, or because the cards are gone.' }))),
+    el('button', { className: 'opt', onclick: () => drop(false) }, el('span', {}, s.auto ? 'Remove only the scan' : 'Remove only the page', el('small', { textContent: `The cards stay. If you scan ${s.auto ? 'them' : 'the page'} again, they are counted again.` })))));
 }
 
 // What you decide about a pocket. The page may have been scanned again since it was opened, and then this one is gone.
+// A scan with nothing left on it is gone too.
 const change = (s, job) => inTurn(async () => {
-  if (!scans.includes(s)) { dlg.close(); throw new Error('This page has changed meanwhile. Open it again.'); }
-  await together(async () => { await job(); await put('scans', s); });
-  drawScans(); review(s);
+  if (!alive(s)) { dlg.close(); throw new Error('This page has changed meanwhile. Open it again.'); }
+  await together(async () => { await job(); if (s.slots.length) await put('scans', s); else await leave(s); });
+  drawScans(); s.slots.length ? review(s) : dlg.close();
 }).catch(e => toast(e.message));
+// Next to the picture of a card: how many you have. Or if it is only shown, the button that adds this one.
+function mine(s, x, again) {
+  const c = cardAt(x.card), n = total(c);
+  if (!s.out || x.added != null) return counts(c, again);
+  return el('div', {}, el('p', { className: 'note', textContent: n ? `You have ${n} already.` : 'Not in My Collection yet.' }), el('button', { className: 'primary', textContent: n ? 'Add one more' : 'Add to My Collection', onclick: () => addOne(s, x, again) }));
+}
 
 async function fix(s, i) {
   if (mixed(s) || typeof s.slots[i].card === 'string') return fixAny(s, i);
-  const x = s.slots[i], crop = await crops(s);
+  const x = s.slots[i], crop = await crops(s, [i]);
   // `seen`: the photo shows this card. Not after "I have it now", until the page is scanned again.
   const choose = (p, seen = true) => change(s, async () => {
     if (p !== x.card || !seen) delete x.shot;
-    await record(x, p); Object.assign(x, { status: p == null ? 'empty' : 'sure', byHand: true, seen: p == null ? null : seen }); if (p == null) x.behind = null;
+    await mark(s, x, p); Object.assign(x, { status: p == null ? 'empty' : 'sure', byHand: true, seen: p == null ? null : seen }); if (p == null) x.behind = null;
   });
   const option = p => { const c = set.cards[p]; return el('button', { className: 'opt', onclick: () => choose(p) }, pic(c), el('span', {}, c.name, el('small', { textContent: `#${c.num}${p === x.expected ? ', belongs in this pocket' : ''}` }))); };
   const list = el('div', { className: 'opts' });
@@ -528,7 +726,7 @@ async function fix(s, i) {
   // A card of another set, once the library is there
   const guest = c => el('button', { className: 'opt', onclick: () => change(s, async () => {
     guests.set(c.id, c); if (!s.cards?.some(o => o.id === c.id)) s.cards = [...s.cards || [], c];
-    delete x.shot; await record(x, c.id); Object.assign(x, { status: 'sure', byHand: true, seen: true, behind: null });
+    delete x.shot; await mark(s, x, c.id); Object.assign(x, { status: 'sure', byHand: true, seen: true, behind: null });
     priceGuests([c]).then(drawScans);
   }) }, pic(c), el('span', {}, front(c), el('small', { textContent: `${c.sn} #${c.num}` })));
   let typed = 0;
@@ -543,22 +741,22 @@ async function fix(s, i) {
   if (need) {
     const have = total(need), why = x.status === 'behind' ? `Pocket ${i + 1} is empty. ${num(x.behind)} from a later page shows through.` : `Pocket ${i + 1} is empty.`;
     return show(`Missing: #${need.num} ${need.name}`, () => review(s),
-      el('div', { className: 'pair' }, el('div', { style: 'flex:none;width:38%', className: 'tile' }, pic(need)), el('div', {}, el('p', { className: 'note', textContent: why }), have ? el('p', { textContent: `You already have ${have} of this card.` }) : null, el('button', { textContent: 'I have it now', onclick: () => choose(x.expected, false) }))),
+      el('div', { className: 'pair' }, el('div', { style: 'flex:none;width:38%', className: 'tile' }, pic(need)), el('div', {}, el('p', { className: 'note', textContent: why }), have ? el('p', { textContent: `You already have ${have} of this card.` }) : null, s.out ? null : el('button', { textContent: 'I have it now', onclick: () => choose(x.expected, false) }))),
       ...elsewhereOn(need),
       el('details', {}, el('summary', { textContent: 'Not empty? Choose the card in this pocket' }), el('div', { className: 'pair' }, crop(i)), list, el('div', { className: 'row' }, search)));
   }
-  show(`Pocket ${i + 1}`, () => review(s), el('div', { className: 'pair' }, crop(i), el('div', {}, el('button', { textContent: 'Empty pocket', onclick: () => choose(null) }), x.status === 'sure' ? counts(set.cards[x.card], () => fix(s, i)) : null)),
+  show(`Pocket ${i + 1}`, () => review(s), el('div', { className: 'pair' }, crop(i), el('div', {}, el('button', { textContent: 'Empty pocket', onclick: () => choose(null) }), x.status === 'sure' ? mine(s, x, () => fix(s, i)) : null)),
     ...(x.status === 'sure' ? elsewhereOn(set.cards[x.card]) : []),
     el('p', { className: 'note', textContent: 'Which card is in this pocket?' }), list, el('div', { className: 'row' }, search));
 }
 
 // The same for a pocket that can hold a card of any set.
 async function fixAny(s, i) {
-  const x = s.slots[i], crop = await crops(s), c = cardAt(x.card), sure = x.status === 'sure', list = el('div', { className: 'opts' });
+  const x = s.slots[i], crop = await crops(s, [i]), c = cardAt(x.card), sure = x.status === 'sure' && !!c, list = el('div', { className: 'opts' });
   const choose = card => change(s, async () => {
     if (card) { guests.set(card.id, card); if (!s.cards?.some(o => o.id === card.id)) s.cards = [...s.cards || [], card]; }
-    if ((card?.id ?? null) !== x.card) delete x.shot;
-    await record(x, card ? card.id : null, mixed(s) && !s.known, card && mixed(s) && !s.known && card.id !== x.added ? twinOf(await ownPage(s), i, card.id) : null);
+    if ((card?.id ?? null) !== x.card && !s.auto) delete x.shot;
+    await mark(s, x, card ? card.id : null, mixed(s) && !s.known, card && !s.out && mixed(s) && !s.known && card.id !== x.added ? twinOf(await ownPage(s), i, card.id) : null);
     Object.assign(x, { status: card ? 'sure' : 'empty', byHand: true, seen: card ? true : null, others: undefined });
     if (card) priceGuests([card]).then(drawScans);
   });
@@ -574,8 +772,10 @@ async function fixAny(s, i) {
   const search = el('input', { type: 'search', placeholder: 'Other: name of the card' });
   let typed = 0;
   search.oninput = async () => { const q = search.value.trim(), n = ++typed; if (!q) return suggest(); const l = await ask({ find: q }).catch(() => []); if (n === typed) list.replaceChildren(...(l.length ? l.map(option) : [el('p', { className: 'note', textContent: 'No card with that name.' })])); };
+  // What the auto scanner captured has no pocket that could be empty: the card goes out of the scan.
+  const takeOff = () => change(s, async () => { await mark(s, x, null); s.slots.splice(s.slots.indexOf(x), 1); }), again = () => fixAny(s, s.slots.indexOf(x));
   const behind = x.status === 'behind' && cardAt(x.behind);
-  show(pockets(s) === 1 ? 'Single card' : `Pocket ${i + 1}`, () => review(s), el('div', { className: 'pair' }, crop(i), el('div', {}, el('button', { textContent: 'Empty pocket', onclick: () => choose(null) }), sure ? counts(c, () => fixAny(s, i)) : null)),
+  show(s.auto ? sure ? front(c) : 'Which card is it?' : single(s) ? 'Single card' : `Pocket ${i + 1}`, () => review(s), el('div', { className: 'pair' }, crop(i), el('div', {}, s.auto ? el('button', { textContent: sure ? 'Take it out' : 'Not a card', onclick: takeOff }) : el('button', { textContent: single(s) ? 'No card' : 'Empty pocket', onclick: () => choose(null) }), sure ? mine(s, x, again) : null)),
     behind ? el('p', { className: 'note', textContent: `${front(behind)} is in the same pocket of the page you scanned next, so this pocket counts as empty. If you have a second one here, tap it below.` }) : null, list, el('div', { className: 'row' }, search), ...(sure ? elsewhereOn(c) : []));
 }
 
@@ -828,9 +1028,9 @@ function placesIn(list, listOf) {
   for (const s of [...list].sort((a, b) => a.id - b.id)) s.slots.forEach((x, i) => {
     const cards = listOf(s.set) || [], id = typeof x.card === 'string' ? x.card : cards[x.card]?.id;
     if (x.status !== 'sure' || !id) return;
-    const page = mixed(s) ? pockets(s) === 1 ? '' : `${pageName(s)}, ` : s.start == null ? '' : typeof x.card === 'string' ? `${s.set.toUpperCase()} page ${Math.floor(s.start / pockets(s)) + 1}, ` : s.start % pockets(s) ? `Page starting at #${cards[s.start]?.num}, ` : `Page ${s.start / pockets(s) + 1}, `;
+    const page = mixed(s) ? single(s) || s.auto ? '' : `${pageName(s)}, ` : s.start == null ? '' : typeof x.card === 'string' ? `${s.set.toUpperCase()} page ${Math.floor(s.start / pockets(s)) + 1}, ` : s.start % pockets(s) ? `Page starting at #${cards[s.start]?.num}, ` : `Page ${s.start / pockets(s) + 1}, `;
     const was = m.get(id) || { q: 0 }, q = shows(x) ? quality(x) : 0;
-    m.set(id, { ...was, text: pockets(s) === 1 ? pageName(s) : `${page}${page ? 'pocket' : 'Pocket'} ${i + 1}`, ...(q && q > was.q - .05 ? { s, i, q } : {}) });
+    m.set(id, { ...was, text: s.auto ? `Scanned ${shortDay(s.id)}` : single(s) ? pageName(s) : `${page}${page ? 'pocket' : 'Pocket'} ${i + 1}`, ...(q && q > was.q - .05 ? { s, i, q } : {}) });
   });
   return m;
 }
@@ -868,7 +1068,7 @@ async function refreshOthers(force) {
   if (everything) { await loadLibrary(); drawCards(); }
 }
 async function showEverything(on, inFolders = false) {
-  on ||= set === anySet || inFolders; $('scope').firstChild.hidden = !set || set === anySet;
+  on ||= !set || set === anySet || inFolders; $('scope').children[1].hidden = !set || set === anySet;
   if (on) await loadLibrary();
   everything = on; shelfOpen = inFolders;
   for (const b of $('scope').children) b.classList.toggle('on', b.dataset.s === (inFolders ? 'folders' : on ? 'all' : 'one'));
@@ -895,8 +1095,8 @@ function light(canvas, print, likeness) {
 }
 // Your own copy, cut out of the page it was scanned on.
 function photo({ s, i, q }, card) {
-  const b = el('button', { className: 'tile have', ariaExpanded: 'false', onclick: () => { const big = b.parentElement.classList.toggle('big'); b.ariaExpanded = String(big); b.lastChild.textContent = big ? 'Tap to make smaller' : 'Tap to enlarge'; } }, el('div', { className: 'noimg' }), el('b', { textContent: 'In your binder' }), el('em', { textContent: 'Tap to enlarge' }));
-  Promise.all([crops(s), printOf(card)]).then(([cut, print]) => { const c = cut(i, 504); light(c, print, q); b.firstChild.replaceWith(c); cut.done(); }).catch(() => { b.disabled = true; b.lastChild.textContent = 'This photo could not be opened.'; });
+  const b = el('button', { className: 'tile have', ariaExpanded: 'false', onclick: () => { const big = b.parentElement.classList.toggle('big'); b.ariaExpanded = String(big); b.lastChild.textContent = big ? 'Tap to make smaller' : 'Tap to enlarge'; } }, el('div', { className: 'noimg' }), el('b', { textContent: s.auto || single(s) ? 'Your card' : 'In your binder' }), el('em', { textContent: 'Tap to enlarge' }));
+  Promise.all([crops(s, [i]), printOf(card)]).then(([cut, print]) => { const c = cut(i, 504); light(c, print, q); b.firstChild.replaceWith(c); cut.done(); }).catch(() => { b.disabled = true; b.lastChild.textContent = 'This photo could not be opened.'; });
   return b;
 }
 // One card: your photo of it and the official picture, how many you own, and the shops.
@@ -1002,8 +1202,10 @@ const discard = cards => inTurn(() => together(async () => {
       if (x.status === 'sure' && gone(page, x.card)) { Object.assign(x, { status: 'empty', card: null, byHand: false, seen: null, behind: null, others: undefined }); delete x.shot; any = true; }
     }
     if (any && page.slots.some(x => x.status === 'sure' || x.status === 'check')) await put('scans', page);
-    else if (any) { scans = scans.filter(o => o !== page); others = others.filter(o => o !== page); await del('scans', page.id); }
+    else if (any) await leave(page);
   }
+  // On a page that is only shown, the card stays in view, and can be added again.
+  for (const page of tray) { let any = false; for (const x of page.slots) if (gone(page, x.added)) { x.added = null; delete x.one; any = true; } if (any) await put('scans', page); }
   for (const c of cards) await setCount(c, 0, 0);
 }));
 // Asks first, because the only way back is to scan them again. `inside`: the folder that is open, because maybe you only meant that one.
@@ -1023,9 +1225,9 @@ function outOf(f, ids) {
 
 // What the search needs to know of your copies.
 const mineOf = c => { const o = owned.get(c.id); return { n: o?.n || 0, f: o?.f || 0, usd: usdOf(c)[o && !o.n ? 1 : 0] ?? null, cad: price(c) }; };
-// Shows those of `cards` that the search box asks for, as `draw` makes them, and `limit` of them at most. `none` is what to say if there are none.
+// Shows those of `cards` that the search box asks for, as `draw` makes them. `none` is what to say if there are none.
 let looking = 0;
-async function showFound(cards, draw, none, limit = Infinity) {
+async function showFound(cards, draw, none) {
   const q = $('find').value.trim(), turn = ++looking, say = t => { $('found').textContent = t; };
   let found = cards;
   if (isSearch(q)) {
@@ -1034,9 +1236,11 @@ async function showFound(cards, draw, none, limit = Infinity) {
     found = r.found; const mine = found.filter(total);
     say([`${many(found.length, 'card')} found${rate && mine.length ? `, ${mine.length < found.length ? 'yours are ' : ''}worth about ${money(mine.reduce((t, c) => t + worth(c), 0))}` : ''}.`, ...r.notes, r.lacking ? `${many(r.lacking, 'card')} could not be searched, because ${r.lacking === 1 ? 'its text is' : 'their texts are'} not on this phone yet. They come when you are online.` : ''].filter(Boolean).join(' '));
   } else { if (q) found = byName(cards, q); say(''); }
-  shown = found; $('list').replaceChildren(...found.slice(0, limit).map(draw));
+  shown = found; $('list').replaceChildren(...found.slice(0, room).map(draw));
   const rules = q && !found.length && !isSearch(q) && /[a-z]{3}/i.test(q) ? el('button', { textContent: `Look for \u201c${q}\u201d in the rules text`, onclick: () => searchFor(`o:"${q.replaceAll('"', '')}"`) }) : null;
-  $('listNote').replaceChildren(!found.length ? el('span', { textContent: `${none} ` }) : found.length > limit ? `Showing the first ${limit} of ${found.length}. Type more to narrow it down.` : '', ...(rules ? [rules] : []));
+  const more = () => { $('list').append(...found.slice(room, room += 300).map(draw)); note(); };
+  const note = () => $('listNote').replaceChildren(...(!found.length ? [el('span', { textContent: `${none} ` })] : found.length > room ? [`The first ${room} of ${found.length}. `, el('button', { textContent: 'Show more', onclick: more })] : []), ...(rules ? [rules] : []));
+  note();
 }
 const searchFor = q => { $('find').value = q; $('findKeys').hidden = false; drawCards(); };
 const searchHelp = () => show('Search your cards', null, el('p', { textContent: 'Type a name or a number. Or search the way you do at Scryfall. Tap one to try it:' }),
@@ -1047,7 +1251,7 @@ function drawEverything() {
   $('sum').textContent = `${mine.length} different cards from ${n} set${n === 1 ? '' : 's'}, ${copies} in total`;
   $('worth').textContent = rate ? `Worth about ${money(mine.reduce((t, c) => t + worth(c), 0))} CAD` : 'Prices not loaded yet';
   $('asOf').textContent = rate ? `TCGplayer prices, at $1 US = $${rate.cad.toFixed(2)} Canadian` : '';
-  return showFound(mine, c => tile(c, library.places.get(c.id)), mine.length ? 'None of your cards match.' : 'No cards yet. Scan a page first.', 300);
+  return showFound(mine, c => tile(c, library.places.get(c.id)), mine.length ? 'None of your cards match.' : 'No cards yet. Scan some, then add them to My Collection.');
 }
 function drawCards() {
   drawBackup(); drawPicks(); $('cards').classList.toggle('shelf', shelfOpen); $('folderBar').hidden = true;
@@ -1110,7 +1314,7 @@ async function myPhotos(say) {
   for (const [s, list] of pages) {
     say(`Photos, page ${++n} of ${pages.size}\u2026`); await new Promise(ok => setTimeout(ok)); // so that this can be seen
     try {
-      const cut = await crops(s);
+      const cut = await crops(s, list.map(([, i]) => i));
       for (const [id, i, q] of list) { const c = cut(i, W); out.set(id, light(c, await printOf(cards.get(id)), q) ? c.toDataURL(type, .5) : null); }
       cut.done();
     } catch { /* the official picture stands in */ }
@@ -1209,8 +1413,11 @@ function askBackup(back, wrong) {
 }
 // Adds what is in `saved` to what is here, or puts it in its place.
 async function takeIn(saved, replace) {
-  const { sets, scans: pages, owned: cards } = restore(await allData(), saved, replace);
-  await db.change({ sets, scans: pages, owned: cards }, replace ? ['scans', 'owned'] : []);
+  const here = await allData(), { sets, scans: pages, owned: cards } = restore(here, saved, replace);
+  // What is only shown stays, but what was added of it by itself is not in that collection.
+  const out = replace ? tray.filter(s => s.slots.some(x => x.added != null)) : [];
+  for (const s of out) for (const x of s.slots) { x.added = null; delete x.one; }
+  await db.change({ sets, scans: [...pages, ...out], owned: cards }, replace ? ['owned'] : [], replace ? { scans: here.scans.map(s => s.id) } : {});
   for (const [code, g] of Object.entries(saved.shapes)) if (replace || !read('grid:' + code)) save('grid:' + code, g);
   keepFolders(replace ? saved.folders || [] : shelf.join(folders, saved.folders || []));
   await reload();
@@ -1343,7 +1550,7 @@ async function pickSet(s) {
     show(s.name, null, el('p', { textContent: 'Getting this set ready. This happens once, then it is stored on your phone.' }), bar);
     try { const { prices: usd, ...rest } = await downloadSet(s, v => { bar.value = v; }); save('prices:' + s.code, { at: Date.now(), usd }); await inTurn(async () => { full = rest; for (const c of (await db.get('sets', s.code))?.cards || []) full = addCard(full, { ...c, set: s.code }) || full; await db.put('sets', full); }); } catch (e) { toast(e.message); return chooseSet(); }
   }
-  dlg.close(); await inTurn(() => useSet(full)); if (everything) showEverything(false);
+  dlg.close(); await inTurn(() => useSet(full)); if (!$('cards').hidden) showEverything(false);
 }
 // Gets the card library onto the phone, once, and has the worker open it, which takes a moment: whoever needs it waits for `ready`.
 // Returns whether it is on the phone. Several photos may ask for it at the same time, but you are asked only once.
@@ -1388,21 +1595,27 @@ async function useSet(full) {
   const any = full === anySet;
   set = full; settings.set('set', full.code); prices = readPrices('prices:' + full.code); lowest = readPrices('lowest:' + full.code);
   if (!any) worker.postMessage({ code: full.code, entries: full.entries });
-  const shape = read('grid:' + full.code)?.join(); useLayout(LAYOUTS.find(g => g.join() === shape) || LAYOUTS[0]);
   await reload();
-  $('setBtn').textContent = full.name; $('pick').disabled = !!testing;
-  if (testing) $('camText').textContent = 'Scanning is off during the test.';
-  else if (!cameraOn()) { $('camText').textContent = 'Fit the page in the grid with the phone flat above it.'; $('camStart').hidden = false; }
-  $('scope').firstChild.hidden = any; if (any) await showEverything(true, shelfOpen);
+  const shape = read('grid:' + full.code)?.join(); $('setBtn').textContent = full.name; $('pick').disabled = !!testing;
+  layout = LAYOUTS.find(g => g.join() === shape) || LAYOUTS[0]; useLayout(auto ? AUTO : layout);
+  $('scope').children[1].hidden = any; if (any) await showEverything(true, shelfOpen);
   drawScans(); drawCards(); refreshPrices(); if (!any) pointBoxes(full.name);
   priceGuests([...guests.values()].filter(c => owned.has(c.id))).then(drawScans);
   // With the library on the phone, cards of other sets are found on this set's pages too.
   if (!testing && (any || await haveLibrary())) openLibrary();
 }
 
-// Closing the camera shows what it brought.
+// Closing the camera shows what it brought. The auto scanner needs the card library, so it asks for that first.
 let shots = 0;
-$('camStart').onclick = () => { shots = 0; delete $('camStop').dataset.n; startCamera(() => { if (shots) scrollTo({ top: ($('last').hidden ? $('scans') : $('last')).getBoundingClientRect().top + scrollY - document.querySelector('header').offsetHeight - 8, behavior: 'smooth' }); }); };
+async function openCamera() {
+  if (testing || cameraOn()) return;
+  if (auto && !await openLibrary()) return;
+  if (auto && !set) await inTurn(() => useSet(anySet));
+  shots = 0; delete $('camStop').dataset.n;
+  await startCamera(() => { stopTable(); invite(); if (shots) scrollTo({ top: ['last', 'tray', 'scans'].map($).find(e => !e.hidden).getBoundingClientRect().top + scrollY - document.querySelector('header').offsetHeight - 8, behavior: 'smooth' }); });
+  if (cameraOn() && auto) watchTable();
+}
+$('camStart').onclick = openCamera;
 // The phone's own share menu, with the address of this app. Where there is none, the address is copied.
 if ($('share')) $('share').onclick = async () => {
   const url = new URL('.', location).href, send = { title: document.title, text: 'Take a photo of a page of your Magic binder, and this app knows every card on it. It is free:', url };
@@ -1421,19 +1634,28 @@ if ($('boxes')) { // Missing for a few minutes after an update, if the phone sti
   const back = () => { if (!document.hidden && !$('boxes').hidden) openBoxes(); };
   document.addEventListener('visibilitychange', back); addEventListener('online', back);
 }
-$('layout').onclick = e => { const g = LAYOUTS.find(g => g.join() === e.target.dataset.g); if (g) { useLayout(g); if (set) save('grid:' + set.code, g); } };
-useLayout(layout);
+// "Auto" starts at once: the camera comes on, and cards are captured as soon as they are in view.
+$('layout').onclick = e => {
+  const { g } = e.target.dataset, shape = LAYOUTS.find(l => l.join() === g);
+  if (g === AUTO) { settings.set('auto', 1); useLayout(AUTO); cameraOn() ? watchTable() : openCamera(); }
+  else if (shape) { settings.remove('auto'); stopTable(); useLayout(shape); if (set) save('grid:' + set.code, shape); }
+};
+useLayout(auto ? AUTO : layout);
+const drawCollect = () => $('collect').ariaChecked = String(collect);
+$('collect').onclick = () => { collect = !collect; settings.set('collect', collect ? 1 : 0); drawCollect(); toast(collect ? 'On: what you scan goes straight into My Collection.' : 'Off: what you scan is only shown, until you add it.'); };
+drawCollect();
+$('trayAdd').onclick = () => addPages(onlyShown()); $('trayClear').onclick = askClear;
 signal.start(toast, settings);
 $('shoot').onclick = () => { const photo = grab(SHARP); if (photo) signal.photo(take(photo, photo.width, photo.height).read); };
 $('pick').onclick = () => $('file').click();
 $('file').onchange = async () => {
-  const grid = layout, files = [...$('file').files], reads = [];
+  const grid = layout, into = collect, files = [...$('file').files], reads = [];
   coming += files.length; showBusy();
-  for (const f of files) { try { const b = await createImageBitmap(f); coming--; const t = take(b, b.width, b.height, grid); reads.push(t.read); await t.photo; b.close(); } catch { coming--; showBusy(); reads.push(null); toast(`Could not open ${f.name}.`); } }
+  for (const f of files) { try { const b = await createImageBitmap(f); coming--; if (auto) { const r = takeTable(b, into); reads.push(r); await r; b.close(); continue; } const t = take(b, b.width, b.height, grid, into); reads.push(t.read); await t.photo; b.close(); } catch { coming--; showBusy(); reads.push(null); toast(`Could not open ${f.name}.`); } }
   $('file').value = ''; signal.batch(reads);
 };
 $('setBtn').onclick = chooseSet; $('csv').onclick = exportCsv; if ($('xlsx')) $('xlsx').onclick = exportExcel; if ($('page')) $('page').onclick = exportPage; if ($('backup')) $('backup').onclick = openBackup; $('reprice').onclick = async () => { if (!set) return; await refreshPrices(true); if (everything) await refreshOthers(true); if (set === anySet) toast('Prices updated.'); };
-$('scope').onclick = e => { const { s } = e.target.dataset; if (!s) return; folder = null; if (s === 'folders' || shelfOpen) $('find').value = ''; showEverything(s !== 'one', s === 'folders'); };
+$('scope').onclick = e => { const { s } = e.target.dataset; if (!s) return; folder = null; room = 300; if (s === 'folders' || shelfOpen) $('find').value = ''; showEverything(s !== 'one', s === 'folders'); };
 $('pickEnd').onclick = pickNone;
 // Selects all cards of the list, for example all that a search found, or if they are, none of them.
 $('pickAll').onclick = () => { const mine = shown.filter(total), all = mine.every(c => picked.has(c.id)); for (const c of mine) all ? picked.delete(c.id) : picked.set(c.id, c); drawPicks(); drawCards(); };
@@ -1443,7 +1665,7 @@ $('pickOut').onclick = () => { const f = openFolder(); if (f) outOf(f, [...picke
 $('pickGone').onclick = () => removeCards([...picked.values()], null, openFolder()); 
 // Names are looked up letter by letter. A search in Scryfall's way waits for a short pause, so that half-typed words do not count.
 let pause;
-$('find').oninput = () => { clearTimeout(pause); if (isSearch($('find').value)) pause = setTimeout(drawCards, 350); else drawCards(); };
+$('find').oninput = () => { clearTimeout(pause); room = 300; if (isSearch($('find').value)) pause = setTimeout(drawCards, 350); else drawCards(); };
 $('find').onfocus = () => { if ($('findKeys')) $('findKeys').hidden = false; const cards = everything ? library?.sets.flatMap(s => s.cards.filter(total)) : set?.cards; if (cards?.length) prepare(cards); };
 if ($('findKeys')) {
   $('findHelp').onclick = searchHelp;
@@ -1457,11 +1679,13 @@ if ($('findKeys')) {
     f.focus(); f.oninput();
   };
 }
+let visited = false; // My Collection opens with all your cards
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   document.querySelectorAll('nav button').forEach(o => o.classList.toggle('on', o === b));
   for (const t of ['scan', 'cards', 'boxes']) if ($(t)) $(t).hidden = b.dataset.tab !== t;
   drawPicks();
   if (b.dataset.tab === 'boxes') return openBoxes();
+  if (b.dataset.tab === 'cards' && !visited) { visited = true; return showEverything(true); }
   everything ? showEverything(true, shelfOpen) : drawCards();
 });
 $('filter').onclick = e => { if (!e.target.dataset.f) return; filter = e.target.dataset.f; for (const b of $('filter').children) b.classList.toggle('on', b === e.target); drawCards(); };

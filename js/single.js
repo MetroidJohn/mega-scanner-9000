@@ -211,3 +211,6 @@ export function findSingle(img, finder) {
   const map = [0, 3, 6].flatMap(i => [H[i], H[i + 1], H[i + 2] - H[i] * x - H[i + 1] * y]);
   return { map: map.map(v => v / map[8]), score: 1 / (1 + Math.exp(-found.score)), sure: found.score > LIMITS.sure };
 }
+
+// For outline.js, which follows many cards on a table.
+export const inside = { look, careful, toMap, area };

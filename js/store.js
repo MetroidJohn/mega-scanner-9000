@@ -27,7 +27,11 @@ const run = async (store, mode, fn) => {
   return q.result;
 };
 export const get = (s, k) => run(s, 'readonly', o => o.get(k));
-export const all = s => run(s, 'readonly', o => o.getAll());
+// A page with `out` was scanned but not added to the collection: it is only shown. Whoever asks for the pages does not get it, so that it never counts
+// and never gets into a list, an export or a backup. `shown` has those pages.
+const everything = s => run(s, 'readonly', o => o.getAll());
+export const all = async s => (await everything(s)).filter(v => !v.out);
+export const shown = async () => (await everything('scans')).filter(s => s.out);
 export const put = (s, v) => run(s, 'readwrite', o => o.put(v));
 export const del = (s, k) => run(s, 'readwrite', o => o.delete(k));
 // Many changes at once, of which either all happen or none: { store: records to put }. `empty` lists the stores to clear first, and
@@ -47,11 +51,11 @@ export async function clearTest() {
   for (const s of STORES) t.objectStore(s).clear();
   await end.finally(() => d.close());
 }
-// All that a database holds, as { sets, scans, owned }.
+// The collection that a database holds, as { sets, scans, owned }.
 async function contents(d) {
   const t = d.transaction(STORES), end = done(t), q = STORES.map(s => t.objectStore(s).getAll());
   await end.finally(() => d.close());
-  return Object.fromEntries(STORES.map((s, i) => [s, q[i].result]));
+  return Object.fromEntries(STORES.map((s, i) => [s, q[i].result.filter(v => !v.out)]));
 }
 // During a test: what the real database holds.
 export const real = async () => contents(await connect(REAL));

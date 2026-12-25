@@ -6,6 +6,7 @@ import { readPage } from './anypage.js';
 import { openLibrary, searchPage, printsOf, byName } from './search.js';
 import { libraryFile } from './catalog.js';
 import { whichPrint } from './which.js';
+import { lookUp } from './onecard.js';
 let index = null, code = null, lib = null, kinds = null; // kinds: what pockets.js knows of what cards look like
 
 // A printing as the app wants it (see anyset.js).
@@ -17,7 +18,7 @@ const shown = p => {
   return { id: p.id, set: p.set, sn: s.name || p.set.toUpperCase(), num: p.num, name: p.name, lang: p.lang, finishes: p.finishes, rarity: p.rarity, img: `https://cards.scryfall.io/small/front/${p.id[0]}/${p.id[1]}/${p.id}.jpg`, normal: NORMAL.has(s.type) && !p.promo && !COPIES.has(p.set), rel: s.released };
 };
 // What the library says about a pocket, with the printings that show its pictures.
-const told = x => x && { status: x.status, score: x.score, margin: x.margin, pose: x.pose, contrast: x.contrast, prints: x.look == null ? [] : printsOf(lib, x.look).map(shown),
+const told = x => x && { status: x.status, score: x.score, margin: x.margin, pose: x.pose, contrast: x.contrast, clear: x.clear, prints: x.look == null ? [] : printsOf(lib, x.look).map(shown),
   candidates: x.candidates.map(c => ({ score: c.score, prints: printsOf(lib, c.look).slice(0, 12).map(shown) })) };
 
 function read(m) {
@@ -41,6 +42,13 @@ function read(m) {
   return r;
 }
 
+// One card whose outline is known, for auto.js: as told above, and which art it is, and where exactly it lies, from its own top left.
+function one({ pixels, width, height, corners, hint }) {
+  if (!lib) throw new Error('The card library could not be opened. Close the app, open it again, and try once more.');
+  const x = lookUp({ data: new Uint8ClampedArray(pixels), width, height }, corners, lib, { hint });
+  return { ...told(x), art: x.look == null ? null : lib.art[x.look], looks: x.candidates.map(c => c.look), turn: x.turn, corners: x.corners };
+}
+
 // Which of several printings with the same picture is in a pocket? photo: the sharp one that is kept. map: onto its copy of 1280 pixels.
 // pockets: [{ slot, pose, pictures: official pictures of the printings }]. Returns for each { best, sure }: the number of the likeliest, or -1 if
 // nothing speaks for any.
@@ -61,6 +69,7 @@ async function answer(m) {
       lib = await openLibrary(libraryFile); result = Object.keys(lib.sets).length;
     }
     else if (m.tell) result = await tell(m.tell);
+    else if (m.card) result = one(m.card);
     else if (m.find != null) result = lib ? byName(lib, m.find, 30).map(shown) : [];
     else if (m.versions) { // every printing of the same card, those that look the same first
       const same = lib ? byName(lib, front(m.name), 400).filter(p => front(p.name) === front(m.name)) : [], look = same.find(p => p.id === m.versions)?.look;

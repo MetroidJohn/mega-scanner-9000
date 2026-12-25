@@ -34,9 +34,9 @@ export function choosePrints(pockets, { home = null, mine = new Set() } = {}) {
 // Is this the same page, scanned again? Without an order to go by, it is if the same cards are in the same pockets. Only names count,
 // because you may have chosen another set for a card, and what the app read counts as well as what you made of it. A pocket that one of
 // the photos does not show clearly can only speak for it. Both pages have their cards in `cards`. Returns how alike they are, 0 for
-// different pages.
+// different pages. What the auto scanner captured (`auto`) lay on a table and is no page: each of its cards is one more.
 export function samePage(a, b) {
-  if ((a.grid || [3, 3]).join() !== (b.grid || [3, 3]).join()) return 0;
+  if (a.auto || b.auto || (a.grid || [3, 3]).join() !== (b.grid || [3, 3]).join()) return 0;
   const names = new Map([...a.cards || [], ...b.cards || []].map(c => [c.id, c.name.split(' // ')[0]])), name = id => names.get(id) || id, ratios = [];
   const said = x => [x.status === 'sure' ? x.card : null, x.byHand ? x.candidates?.[0]?.card : null].filter(id => id != null).map(name), guess = x => (x.candidates || []).slice(0, 3).map(c => name(c.card));
   let same = 0, other = 0, alike = 0;
@@ -56,12 +56,19 @@ export function samePage(a, b) {
 export const likest = (pages, s) => pages.map(o => [o, samePage(o, s)]).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 
 // Through an empty pocket you see the card of the page behind it. So if the same card is in the same pocket of a page and of the one that
-// was scanned after it, it is there only once, on the later one. But a card that is on the page more than once is no accident.
-// Returns the empty pockets of `page`.
+// was scanned after it, it is there only once, on the later one. But a card that is on the page more than once may be no accident: people
+// have many copies of one card, on several pages in a row. Then it has to look pale as well, by the number `clear` of search.js: next to
+// the best copy on this page, and next to the card in that pocket of the next page, where the light falls the same way. Of nine real
+// copies three are pale in the first way alone, for lamps and reflections, but hardly one in both. Returns the empty pockets of `page`.
+const PALE = { copy: .66, next: .5 };
 export function seenThrough(page, next) {
-  if ((page.grid || [3, 3]).join() !== (next.grid || [3, 3]).join() || page.slots.length < 2) return [];
+  if (page.auto || next.auto || (page.grid || [3, 3]).join() !== (next.grid || [3, 3]).join() || page.slots.length < 2) return [];
   const names = new Map([...page.cards || [], ...next.cards || []].map(c => [c.id, c.name.split(' // ')[0]])), name = id => names.get(id) || id, here = page.slots.map(x => x.status === 'sure' ? name(x.card) : null);
-  return page.slots.flatMap((x, i) => { const y = next.slots[i], there = y.status === 'sure' ? y.card : y.status === 'behind' ? y.behind : null; return here[i] != null && !x.byHand && there != null && here[i] === name(there) && here.indexOf(here[i]) === here.lastIndexOf(here[i]) ? [i] : []; });
+  return page.slots.flatMap((x, i) => {
+    const y = next.slots[i], there = y.status === 'sure' ? y.card : y.status === 'behind' ? y.behind : null; if (here[i] == null || x.byHand || there == null || here[i] !== name(there)) return [];
+    const copies = page.slots.filter((_, j) => here[j] === here[i]), pale = x.clear < PALE.next * y.clear && x.clear < PALE.copy * Math.max(...copies.map(o => o.clear || 0));
+    return copies.length === 1 || pale ? [i] : [];
+  });
 }
 
 // What a page without a set is called: the names of its sets, the most frequent first.

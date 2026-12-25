@@ -52,6 +52,19 @@ test('two pages in a row, the first with empty pockets through which the second 
   const next = sheet('jklmnopqr', { no: 2 }); Object.assign(next.slots[0], { status: 'behind', card: null, behind: 'a' }); assert.deepEqual(seenThrough(full, next), [0], 'seen through both');
 });
 
+test('a page of one card shows through empty pockets of a page that has the same card', () => {
+  const cards = [...'abcdef'].map(x => ({ id: x, name: `Card ${x}` })), sheet = (text, clear, no) => ({ cards, no, slots: [...text].map((x, i) => x === '.' ? { status: 'empty', card: null } : { status: 'sure', card: x, ...(clear ? { clear: clear[i] } : {}) }) });
+  // As measured: a real copy in pocket 5, and the cards of the next page through 4, 6, 7 and 8
+  const mixed = sheet('abcdeeeee', [.52, .16, .41, .44, .07, .16, .06, .09, .05], 1), nine = sheet('eeeeeeeee', [.14, .32, .22, .36, .39, .35, .33, .28, .2], 2);
+  assert.deepEqual(seenThrough(mixed, nine), [4, 6, 7, 8], 'the pale ones, and not the copy that is there');
+  assert.deepEqual(seenThrough(mixed, sheet('eeeeeeeeb', nine.slots.map(x => x.clear), 2)), [4, 6, 7], 'only where the next page has it');
+  // Two pages of real copies: some lie under a reflection, but then it is over the same pockets of the next page
+  assert.deepEqual(seenThrough(sheet('eeeeeeeee', [.13, .3, .24, .36, .4, .33, .31, .3, .19], 1), nine), [], 'real copies stay counted'); assert.deepEqual(seenThrough(nine, sheet('eeeeeeeee', [.3, .32, .31, .36, .39, .35, .33, .28, .25], 3)), [0], 'unless one is pale in both ways');
+  assert.deepEqual(seenThrough(sheet('abcdeeeee', null, 1), nine), [], 'a page from before this was measured'); assert.deepEqual(seenThrough(mixed, sheet('eeeeeeeee', null, 2)), []);
+  const said = sheet('abcdeeeee', mixed.slots.map(x => x.clear), 1); said.slots[4].byHand = true; assert.deepEqual(seenThrough(said, nine), [6, 7, 8], 'not where you said what it is');
+  assert.deepEqual(seenThrough(sheet('abcde....', [.52, .16, .41, .44, .3], 1), nine), [4], 'a card that is there only once needs no measuring');
+});
+
 test('two poor photos of one page: only guesses, but the same ones', () => {
   const cards = [...'abcdefghi'].map(x => ({ id: x, name: `Card ${x}` })), dim = text => ({ cards, slots: [...text].map(x => ({ status: 'check', card: x, candidates: [{ card: x, score: .4 }] })) });
   assert.ok(samePage(dim('abcdefghi'), dim('abcdeihgf')) > 0); assert.equal(samePage(dim('abcdefghi'), dim('abciiihgf')), 0, 'too few in common');
@@ -66,4 +79,10 @@ test('a set of which only your own cards are here', () => {
   let s = null; for (const n of ['12', '3', '3a', '100']) s = addCard(s, print('dmu', n));
   assert.deepEqual([s.code, s.name, s.part, s.cards.map(c => c.num)], ['dmu', 'DMU', true, ['3', '3a', '12', '100']]); assert.deepEqual(Object.keys(s.cards[0]), ['id', 'num', 'name']); assert.equal(addCard(s, print('dmu', '12')), null, 'already there');
   const whole = { code: 'tdm', name: 'Tarkir', cards: [{ id: 'z', num: '5' }], entries: [1] }, more = addCard(whole, print('tdm', 1)); assert.deepEqual(more.cards.map(c => c.num), ['5', '1'], 'at the end, so that pages still name the right cards'); assert.deepEqual([more.part, more.entries, whole.cards.length], [undefined, [1], 1]);
+});
+test('what the auto scanner captured is no page: it is never the same as another, and nothing shows through it', () => {
+  const slots = [...'abcdefghi'].map(card => ({ status: 'sure', card, candidates: [{ card, score: .9 }] })), cards = slots.map(x => ({ id: x.card, name: `Card ${x.card}` })), page = { grid: [3, 3], slots, cards, no: 1 }, auto = { ...page, auto: true, no: undefined };
+  assert.ok(samePage(page, { ...page, no: 2 }) > 0, 'as pages they would be'); assert.equal(samePage(auto, page), 0); assert.equal(samePage(page, auto), 0); assert.equal(samePage(auto, { ...auto }), 0); assert.equal(likest([auto], page), null);
+  assert.deepEqual(seenThrough(auto, page), []); assert.deepEqual(seenThrough(page, auto), []);
+  assert.equal(samePage(auto, { ...auto, slots: slots.slice(0, 2) }), 0, 'also with another number of cards');
 });

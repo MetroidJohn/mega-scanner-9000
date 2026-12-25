@@ -60,7 +60,7 @@ const front = ({ day, address, about }) => `<!DOCTYPE html>
 <p>To get them back, on this phone or another one:</p>
 <ol>
 <li>Open <a href="${safe(address)}">Mega Scanner</a>.</li>
-<li>Tap Cards, then Backup, then Load a backup.</li>
+<li>Tap My Collection, then Backup, then Load a backup.</li>
 <li>Choose this file.</li>
 </ol>
 <p class="dim">Your cards and photos are inside this file, but this page cannot show them. Keep the file as it is.</p>

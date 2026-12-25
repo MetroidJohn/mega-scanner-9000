@@ -1,9 +1,9 @@
 // node --test test/camera.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { enlarge, cut } from '../js/camera.js';
+import { enlarge, cut, seen } from '../js/camera.js';
 
-const PAGE = { '3 x 3': [201, 276], '4 x 3': [268, 276], single: [67, 92] }, near = (a, b, by, what) => assert.ok(Math.abs(a - b) <= by, `${what}: ${a} is not ${b}`);
+const PAGE = { '3 x 3': [201, 276], single: [67, 92] }, near = (a, b, by, what) => assert.ok(Math.abs(a - b) <= by, `${what}: ${a} is not ${b}`);
 const PHONES = [[390, 844], [360, 640], [412, 915], [844, 390], [640, 360]], PICTURES = [[1920, 2560], [1440, 1920], [1440, 2560], [2160, 3840]];
 // The grid on the screen, as css/style.css places it: in the room that the buttons leave
 function grid(w, h, [pw, ph]) {
@@ -29,3 +29,10 @@ test('no page needs the phone closer than 25 cm, and a page of 3 by 3 on an upri
   assert.ok(high > 249.9, `${what}: ${high} mm`); if (name === '3 x 3' && h > w) assert.ok(high < 340, `${what}: ${high} mm`);
   if (name === 'single') { near(high, 250, .1, what); assert.ok(zoom > 1.2, `${what}: a single card is enlarged`); }
 }));
+test('the auto scanner looks at just what is on the screen', () => {
+  for (const [w, h] of PHONES) for (const p of PICTURES) {
+    const [W, H] = w > h ? [p[1], p[0]] : p, v = seen(W, H, w, h), what = `${W}x${H} on ${w}x${h}`;
+    near(v.w / v.h, w / h, 1e-6, what); near(v.x + v.w / 2, W / 2, 1e-6, what); near(v.y + v.h / 2, H / 2, 1e-6, what); near(v.w / w, v.k, 1e-6, what);
+    assert.ok(v.x >= -1e-6 && v.y >= -1e-6 && (Math.abs(v.w - W) < 1e-6 || Math.abs(v.h - H) < 1e-6), `${what}: the picture covers the screen, and no more is enlarged than that needs`);
+  }
+});

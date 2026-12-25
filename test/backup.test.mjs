@@ -131,3 +131,12 @@ test('hundreds of random collections: nothing gets lost, mixed up or counted twi
     const back = restore(here, saved, true); assert.equal(back.owned, saved.owned); back.scans.forEach((s, i) => assert.equal(shown(s, list_(back)), shown(saved.scans[i], saved.sets[0])));
   }
 });
+test('cards of the auto scanner: a photo of each, and none of a page', async () => {
+  const auto = (id, ids) => ({ id, set: 'any', auto: true, photo: null, map: null, grid: [3, 3], slots: ids.map((card, i) => ({ status: 'sure', card, added: card, one: true, shot: jpeg(i + 3), shotScore: .8, seen: true, candidates: [{ card, score: .8 }] })), cards: ids.map(i => ({ ...card(i), set: 'aaa', sn: 'First' })) });
+  const data = { ...DATA(), scans: [auto(1735000000009.5, ['a1', 'a2'])], owned: [{ id: 'a1', set: 'aaa', n: 1, f: 0 }, { id: 'a2', set: 'aaa', n: 1, f: 0 }] }, back = await readBackup(await save(data));
+  assert.deepEqual(await plain(back.scans), await plain(data.scans));
+  // Another scan of the same cards on this phone is no reason to leave it out, and the copies add up
+  const here = { sets: data.sets, scans: [auto(1735000000010.5, ['a2', 'a1', 'a2'])], owned: [{ id: 'a1', set: 'aaa', n: 1, f: 0 }, { id: 'a2', set: 'aaa', n: 2, f: 0 }] }, both = restore(here, back, false);
+  assert.equal(both.scans.length, 1); assert.deepEqual(Object.fromEntries(both.owned.map(o => [o.id, o.n])), { a1: 2, a2: 3 });
+  assert.equal(restore({ ...here, scans: data.scans, owned: data.owned }, back, false).owned.length, 0, 'the same one again changes nothing');
+});

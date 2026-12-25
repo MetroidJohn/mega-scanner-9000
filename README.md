@@ -1,41 +1,55 @@
 # MetroidJohn Mega Scanner
 
-Take a photo of a page of your Magic: The Gathering binder, and this app knows every card on it. It keeps your collection, with prices in Canadian dollars. It runs in the browser of your phone: https://metroidjohn.github.io/mega-scanner-9000/
+Lay your Magic: The Gathering cards on the table or open your binder, hold your phone above them, and this app knows every card. It keeps your collection, with prices in Canadian dollars. It runs in the browser of your phone: https://metroidjohn.github.io/mega-scanner-9000/
 
 ## Using it
 
 1. Open the link on your phone. "Install" puts the app on your home screen.
 2. Choose "Any set". The app gets a small fingerprint of every Magic card, about 12 MB, once. After that it also recognizes cards without internet.
-3. Fit a page of 3 by 3 pockets in the grid and tap the round button. A ping means that all cards were recognized. Turn the page and go on, it reads the last one meanwhile. "Single" is for one card at a time, "From photos" for pictures you already have.
-4. Green pockets are saved. Orange ones need a tap to confirm. Tap any pocket to change its card or its set, to add copies or to mark a foil.
-5. The Cards tab has your collection. Its search box takes names and numbers, and searches written the way Scryfall has them, for the cards you have: `o:"draw a card"`, `t:creature pow>=4`, `c:green mv<=2`, `cad>=5`, with `or`, `-` and brackets. The ? beside it has examples. "Show friends" makes a web page of it with your own photos, "Spreadsheet" a file for Google Sheets or Excel, and "Backup" one file with everything, to keep in Google Drive or to move to another phone.
+3. Choose how to scan:
+   - "Auto" starts the camera at once. Lay the cards on the table in any pattern and at any angle, and hold the phone above them. Every card is captured by itself and gets a green outline. While it cannot tell which card it is, the outline is orange, and it goes on trying. A card counts once for as long as it stays in its place, and a second copy beside it counts as another. After a card has been gone for 2 to 3 seconds, it can count again.
+   - "3 × 3" is for a page of a binder: fit it in the grid and tap the round button. A ping means that all cards were recognized. Turn the page and go on, it reads the last one meanwhile.
+   - "Single" is for one card at a time. "From photos" takes pictures you already have, with "Auto" also of a whole table.
+4. The switch "To Collection" says where they go. On: straight into My Collection. Off: they are only shown under the camera, until you add them, all at once, page by page or card by card, or clear them.
+5. Orange cards need a tap to confirm. Tap any card to change it or its set, to add copies or to mark a foil.
+6. The tab My Collection has all your cards. Its search box takes names and numbers, and searches written the way Scryfall has them, for the cards you have: `o:"draw a card"`, `t:creature pow>=4`, `c:green mv<=2`, `cad>=5`, with `or`, `-` and brackets. The ? beside it has examples. "Show friends" makes a web page of it with your own photos, "Spreadsheet" a file for Google Sheets or Excel, and "Backup" one file with everything, to keep in Google Drive or to move to another phone.
 
 Every card has a graph of its market price, green when it went up and red when it went down, for a month, three months, a year or all the time since February 2024 (`js/history.js`, `js/graph.js`). The past prices are kept on the `history` branch.
 
-Cards can go into folders, like "To trade" or a deck you are building: right after a picture with the button that appears, from the list with the squares on the cards, which stay selected while you search on, or on a single card. The Folders view in the Cards tab shows them all. Folders are part of the backup (`js/folders.js`).
+Cards can go into folders, like "To trade" or a deck you are building: right after a picture with the button that appears, from the list with the squares on the cards, which stay selected while you search on, or on a single card. The Folders view in My Collection shows them all. Folders are part of the backup (`js/folders.js`).
 
 Selected cards can also be removed, for example because you traded them away. All their copies leave the collection, the folders and the pages. If you scan them again, they come back.
 
 If your binder is sorted by number, you can also open its set. Then the app shows which cards are missing, and where to get them.
 
-Hold the phone flat above the page. Tilt it slightly if there is glare, and turn on the flashlight if the phone's shadow falls on the page.
+Hold the phone flat above the page. Tilt it slightly if there is glare, and turn on the flashlight if the phone's shadow falls on the page. For "Auto", 25 to 40 cm above the cards is best, not tilted by more than about 30 degrees. Cards that are half covered or cut off by the edge of the screen are captured as soon as they lie free.
 
 ## Good to know
 
 - If you used Binder Scanner on the same phone, the app asks once whether to bring those cards over. You find it under "Backup" later, too.
 - Everything is stored in this browser on this phone. Nothing is uploaded. Clearing the site data deletes it, so make a backup now and then.
-- On pages without a set, every pocket counts as a copy of its own. The same page scanned again is not counted again. A card of the next page that shows through an empty pocket counts once.
+- What is only shown never counts: it is in no total, no export and no backup (`out` on the page, see `js/store.js`). Adding it counts just as if it had been scanned with "To Collection" on.
+- On pages without a set, every pocket counts as a copy of its own, and so does every card of the auto scanner. The same page scanned again is not counted again. A card of the next page that shows through an empty pocket counts once.
 - Foils cannot be told apart reliably from a photo, so cards are saved as regular unless they only exist in foil.
 - The same picture often came out in several sets. The app compares the set symbol and the line at the bottom with the official pictures. Where that is not clear, it says so, and you can tap the card to choose.
 - The sound button in the corner of the camera view goes from a normal ping to off to a joke. For no joke, delete `sounds/own.wav`.
 
 ## How it reads a page
 
-1. `js/pockets.js` finds the pockets with two small neural nets (`js/pockets.bin`), trained on drawn pages, that know what any Magic card looks like. `js/edges.js` lays the page straight along the edges of its cards. Single cards have nets of their own, `js/single.js` with `js/single.bin`, and can lie any way round.
+1. `js/pockets.js` finds the pockets with two small neural nets (`js/pockets.bin`), trained on drawn pages, that know what any Magic card looks like. Cards too dark for them are found by their outline against the plastic. `js/edges.js` lays the page straight along the edges of its cards. Single cards have nets of their own, `js/single.js` with `js/single.bin`, and can lie any way round.
 2. `js/search.js` compares each pocket with all 66,000 different pictures: first roughly, by colours, then the 300 likeliest piece by piece, so that glare, a shadow or a finger only costs the pieces it covers.
-3. `js/anypage.js` gives pockets that are still unclear another look, also in a brightened copy of the photo, and `js/byset.js` compares them with all cards of the set the page seems to be from.
+3. `js/anypage.js` gives pockets that are still unclear another look, also in a brightened copy of the photo, and `js/byset.js` compares them with all cards of the set the page seems to be from, and with cards that lie in several other pockets of the page.
 4. `js/anyset.js` picks the set where a picture was printed in several: the one that the rest of the page is from, else one you already have cards of, else the newest. Then `js/which.js` compares the photo with the official pictures of those printings and corrects it.
 5. With a set open, `js/recognize.js` reads the page by the order of its cards first. Anything that is not clear is flagged instead of guessed.
+
+## How the auto scanner works
+
+1. `js/auto.js` hands one picture of the camera after the other to a worker, `js/autoworker.js`. There `js/spot.js` finds all cards in it at once, whichever way they lie, with a small net trained on drawn tables, and `js/outline.js` lays an exact outline around each.
+2. `js/table.js` remembers where every card lies on the table, in mm, reckoned from the cards around it (`js/view.js` works out where the camera is). So a card stays the same card while the phone shakes, turns or moves away and comes back, and counts once. When a card counts again is written at the top of that file, and tested in `test/table.test.mjs`.
+3. `js/cutout.js` straightens a card, and `js/onecard.js` looks it up among all 66,000 pictures, in a few thousandths of a second with a little WebAssembly (`js/kernel.js`, made from `tools/kernel.c`). What is not certain is read again from the next pictures instead of guessed.
+4. `js/autoview.js` draws the outlines and the row of captured cards, and `capture` in `js/app.js` puts them onto a page of their own kind (`auto`), with the photo of each card.
+
+Photos of a table from your gallery go through `js/photo.js`, which reads every card several times, since there is no next picture.
 
 ## How it searches
 
