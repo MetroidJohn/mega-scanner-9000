@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 const HOME = new URL('../', import.meta.url), at = f => new URL(f, HOME), read = f => fs.readFileSync(at(f)), hash = b => createHash('sha256').update(b).digest('hex').slice(0, 16);
 const LIST = /const FILES = \{[^}]*\};/, VERSION = /VERSION = '([^']*)'/;
-export const files = () => ['index.html', 'manifest.webmanifest', 'icon.svg', 'icon.png', 'icon-192.png', ...['css', 'js', 'sounds'].flatMap(d => fs.readdirSync(at(d)).sort().map(f => `${d}/${f}`))];
+export const files = () => ['index.html', 'manifest.webmanifest', 'icon.svg', 'icon.png', 'icon-192.png', ...['css', 'img', 'js', 'sounds'].flatMap(d => fs.readdirSync(at(d)).sort().map(f => `${d}/${f}`))];
 const list = () => `const FILES = {\n${files().map(f => `  '${f}': '${hash(read(f))}',`).join('\n')}\n};`;
 export const current = () => LIST.exec(read('sw.js').toString())[0] === list();
 if (process.argv[1] === new URL(import.meta.url).pathname) {

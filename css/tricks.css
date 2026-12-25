@@ -1,0 +1,56 @@
+/* The little show of a scanned card, see js/tricks.js. c1 to c6: the six levels. */
+.stage { position:fixed; inset:0; z-index:8; overflow:hidden; pointer-events:none; contain:strict; } .stage .act { position:absolute; inset:0; } .stage i { position:absolute; }
+.copy { position:absolute; width:72px; height:100px; margin:-50px 0 0 -36px; perspective:420px; --c:#ff6b5e; --d:#7c2a24; } .copy.c2 { --c:#6db4ff; --d:#23456e; } .copy.c3 { --c:#e0a26c; --d:#7a4a25; } .copy.c4 { --c:#e6eef3; --d:#7e909c; } .copy.c5 { --c:#fff; --d:#7a5cc0; } .copy.c6 { --c:#ffd24a; --d:#a86f10; }
+.copy .body { position:absolute; inset:0; transform-style:preserve-3d; } .copy .face,.copy .back { inset:0; border-radius:5px; overflow:hidden; -webkit-backface-visibility:hidden; backface-visibility:hidden; box-shadow:0 0 0 2px var(--c),0 6px 16px #000b; } .copy .face { position:absolute; } .copy .face canvas { display:block; width:100%; height:100%; } .copy .back { transform:rotateY(180deg); background:linear-gradient(135deg,var(--d),var(--c) 45%,var(--d)); }
+.copy .shine { inset:-10% 0; background:linear-gradient(105deg,#fff0 32%,#ffffffe0 50%,#fff0 68%); transform:translateX(-130%); }
+.stage .spark { width:var(--s); height:var(--s); margin:calc(var(--s)/-2) 0 0 calc(var(--s)/-2); background:currentColor; clip-path:polygon(50% 0,60% 40%,100% 50%,60% 60%,50% 100%,40% 60%,0 50%,40% 40%); }
+/* red, see js/trick-red.js */
+.stage .red-shade { inset:10px; border-radius:6px; background:#0009; box-shadow:0 0 10px 8px #0009; } .copy.red .face { box-shadow:0 0 0 2px var(--c),0 1px 5px #0009; }
+/* It never shows its back, so one flat layer is enough, and that is drawn only once */
+.copy.red .body { transform-style:flat; } .copy.red .face { -webkit-backface-visibility:visible; backface-visibility:visible; } .copy.red .body,.stage .red-shade { will-change:transform; }
+/* blue: its feet stay on the floor when it is squashed. A shadow there, and when it lands, a cloud of dust to each side: three white balls on three blue ones that are a little larger */
+.copy.blue .face { transform-origin:50% 100%; } .stage .blue-shade,.stage .blue-puff { opacity:0; }
+.stage .blue-shade { width:112px; height:28px; margin:-12px 0 0 -56px; background:radial-gradient(closest-side,#000d,#0009 50%,#0000); }
+.stage .blue-puff { --a:circle at 30% 66%; --b:circle at 58% 48%; --e:circle at 80% 72%; width:34px; height:24px; margin:-20px 0 0 -17px;
+  background:radial-gradient(var(--a),#fff 6px,#fff0 6.6px),radial-gradient(var(--b),#fff 9px,#fff0 9.6px),radial-gradient(var(--e),#fff 5px,#fff0 5.6px),radial-gradient(var(--a),#6db4ff 8px,#6db4ff00 8.6px),radial-gradient(var(--b),#6db4ff 11px,#6db4ff00 11.6px),radial-gradient(var(--e),#6db4ff 7px,#6db4ff00 7.6px); }
+/* A plate of bronze, 7 px thick: the card on its front, a relief on its back, two sides, and a core that fills the round corners. The view around it is flat: else, in Safari, the shadow and the star would cut through it. */
+.copy.bronze .body { transform-style:flat; } .copy .bronze-view,.copy .bronze-plate { position:absolute; inset:0; } .copy .bronze-view { perspective:320px; } .copy .bronze-plate { transform-style:preserve-3d; }
+.copy.bronze .face,.copy.bronze .back { inset:-2px; border-radius:7px; box-shadow:none; transform:translateZ(3.5px); } .copy.bronze .face { padding:2px; background:linear-gradient(125deg,#ffe0b5,var(--c) 45%,var(--d)); } .copy.bronze canvas { border-radius:5px; }
+.copy.bronze .back { transform:rotateY(180deg) translateZ(3.5px); background:linear-gradient(125deg,var(--d),#e9b27c 28%,#b87440 45%,#f0c090 62%,#8f5529 80%,#c98a54); } .copy.bronze svg { display:block; width:100%; height:100%; }
+.copy .bronze-core { inset:-1.5px; border-radius:6.5px; background:linear-gradient(#ffd9a8,var(--c) 12% 70%,var(--d)); }
+.copy .bronze-side { left:32.5px; top:0; width:7px; height:100px; background:linear-gradient(#fff0 8%,#fff9 24%,#fff0 42%),linear-gradient(90deg,var(--d),#eab484 40%,var(--d)); transform:rotateY(-90deg) translateZ(37.5px); } .copy .bronze-right { transform:rotateY(90deg) translateZ(37.5px); }
+/* The light on each side, five times as wide: dark, a bright band, clear, and dark again. Which part you see depends on how far the side has turned. */
+.copy .bronze-light { top:0; left:0; width:380px; height:100%; background:linear-gradient(100deg,#000a 12%,#0004 24%,#fff0 29%,#fffc 35%,#fff0 41%,#0000 66%,#0004 74%,#000a 88%); transform:translateX(-152px); } .copy .bronze-light,.copy .bronze-side { -webkit-backface-visibility:hidden; backface-visibility:hidden; }
+.copy .bronze-shadow { inset:24px; background:#0009; box-shadow:0 0 16px 22px #0009; transform:translateY(6px); }
+.stage .bronze-star { --s:38px; left:2px; top:2px; color:#fff6e8; transform:scale(0); }
+.stage .bronze-spark { width:13px; height:3px; margin:-1.5px 0 0 -6.5px; border-radius:2px; background:linear-gradient(90deg,#f0a86000,#ffb566 45%,#fff6e4); opacity:0; }
+/* The frame: a wheel of all colors turns behind the card, and only its rim is to be seen */
+.copy.rainbow { perspective:none; } .copy.rainbow .body { transform-style:flat; } .copy.rainbow .face { box-shadow:none; }
+.copy .rainbow-frame { inset:-5px; border-radius:9px; overflow:hidden; isolation:isolate; box-shadow:0 6px 16px #000b; } .copy .rainbow-wheel { inset:-15px -29px; background:conic-gradient(#ff4055,#ff9a26,#ffe93d,#43e07a,#2fc6ff,#8272ff,#ff66da,#ff4055); }
+/* What goes over its face: the shine of a foil card, and light */
+.copy .rainbow-foil { inset:-10% -130%; background:linear-gradient(105deg,#fff0 24%,#ff4055a0 32%,#ff9a26a0 37%,#ffe93da0 42%,#fffffff0 48%,#43e07aa0 54%,#2fc6ffa0 60%,#8272ffa0 66%,#fff0 74%); transform:translateX(-50%); } .copy .rainbow-flash { inset:0; background:#fff; opacity:0; }
+/* The trail, each of the six a little smaller than the one before */
+.stage .rainbow-trail { opacity:0; } .stage .rainbow-trail i { inset:calc(var(--n)*2.4px - 52px) calc(var(--n)*2px - 38px); border-radius:9px; background:currentColor; }
+/* Four-pointed stars: sparkles, white ones at the corners of the card, and the glint along a wall. (--h, --w, --t, --r and --b are taken by the app) */
+.stage .rainbow-star { width:var(--s); height:var(--s); margin:calc(var(--s)/-2) 0 0 calc(var(--s)/-2); background:radial-gradient(circle,#fff 9%,currentColor 34%); clip-path:polygon(50% 0,59% 41%,100% 50%,59% 59%,50% 100%,41% 59%,0 50%,41% 41%); } .stage .rainbow-white { --s:46px; color:#fff; }
+.stage .rainbow-glint { width:84px; height:200px; margin:-100px 0 0 -42px; background:#fff; clip-path:polygon(50% 0,54% 46%,100% 50%,54% 54%,50% 100%,46% 54%,0 50%,46% 46%); }
+.stage .rainbow-ring { width:290px; height:290px; margin:-145px 0 0 -145px; background:radial-gradient(closest-side,#8272ff00 66%,#8272ff 70%,#2fc6ff 76%,#43e07a 81%,#ffe93d 86%,#ff9a26 91%,#ff4055 96%,#ff405500); }
+/* silver: a piece of the paper, turned around the nose of the plane. half: around the waist. side: only seen from its own side */
+.copy.silver-act { perspective:260px; } .copy .silver { position:absolute; left:-14px; top:-14px; width:100px; height:128px; transform-origin:50% 116px; } .copy .silver-half { transform-origin:50% 70px; } .copy .silver-side { -webkit-backface-visibility:hidden; backface-visibility:hidden; }
+.stage .silver-dash { width:3px; height:20px; margin:-10px 0 0 -1.500px; border-radius:2px; background:#fff; box-shadow:0 0 2px #0009; opacity:0; }
+.stage .silver-note { width:20px; height:24px; margin:-12px 0 0 -10px; opacity:0; } .stage .silver-note svg { display:block; overflow:visible; fill:#f4f8fa; stroke:#22303ae0; stroke-width:3; stroke-linejoin:round; paint-order:stroke; }
+/* The chest and its light. A scene has its origin where the chest stands, and is as large as there is room. The windows, and the pictures behind them: 3 px of the picture for each px here */
+.stage .gold-scene,.stage .gold-chest { position:absolute; width:0; height:0; } .stage .gold-scene>*,.stage .gold-chest>* { position:absolute; } .stage .gold-dim { inset:-12px; background:#000000a6; }
+.stage .gold-view { left:-81px; top:-124px; width:158px; height:158px; overflow:hidden; } .gold-view img { display:block; width:474px; } .stage .gold-lid { left:-67px; top:-156px; width:160px; height:114px; } .gold-lid img { width:640px; }
+.stage .gold-heap { left:-76px; top:-73px; width:160px; height:80px; background:url(../img/chest-back.webp) 0 0/640px auto; } .stage .gold-loot { left:-12px; top:-12px; width:24px; height:24px; background:url(../img/chest-back.webp) 0 -84px/640px auto; }
+.stage .gold-ground { opacity:0; left:-104px; top:-44px; width:212px; height:88px; background:radial-gradient(closest-side,#000d,#0008 55%,#0000); } .stage .gold-leak { left:-120px; top:-106px; width:240px; height:120px; background:radial-gradient(closest-side,#fffbe0f0,#ffeaa3b0 25%,#ffd24a60 55%,#ffb81f00); }
+.stage .gold-beam { left:-100px; top:-216px; width:200px; height:176px; transform-origin:50% 100%; background:radial-gradient(50% 100% at 50% 100%,#ffeca880,#ffd24a55 42%,#ffc83c00); }
+.stage .gold-flash { left:-190px; top:-245px; width:380px; height:380px; background:radial-gradient(closest-side,#fff,#fff8dc 30%,#ffd95ec0 50%,#ffc83c50 70%,#ffb81f00); }
+.stage .gold-ring { left:-190px; top:-190px; width:380px; height:380px; box-sizing:border-box; border:5px solid #ffeaa3; border-radius:50%; } .stage .gold-dust { left:-170px; top:-170px; width:340px; height:340px; }
+.stage .gold-glory { left:-150px; top:-150px; width:300px; height:300px; background:radial-gradient(closest-side,#fff6cf,#ffe07ad0 38%,#ffc83c60 62%,#ffb81f00); }
+/* Two layers of beams. Each is drawn once, with its fading edge, and then only turned as a whole */
+.stage .gold-rays { inset:-90px; } .gold-rays b { position:absolute; inset:0; background:repeating-conic-gradient(#ffcd4600 2deg,#ffcd46f2 15deg,#ffcd4600 28deg 42deg,#ffcd46f2 50deg,#ffcd4600 57deg,#ffcd46f2 71deg,#ffcd4600 86deg 99deg,#ffcd46f2 108deg,#ffcd4600 117deg 122deg); -webkit-mask-image:radial-gradient(closest-side,#000 10%,#000a 45%,#0000); mask-image:radial-gradient(closest-side,#000 10%,#000a 45%,#0000); }
+.gold-rays+.gold-rays b { background:repeating-conic-gradient(#fff0b400 12deg,#fff0b4f2 18deg,#fff0b400 24deg 55deg,#fff0b4f2 58.500deg,#fff0b400 62deg 88deg,#fff0b4f2 95deg,#fff0b400 102deg 132deg); }
+/* As large as its picture, and scaled down: what is turned in 3D, Chrome draws with one pixel for each px, and that would be too coarse */
+.copy.gold-card .face,.copy.gold-card .back { inset:-125px -90px; border-radius:17px; transform:scale(.2857); box-shadow:0 0 0 3.500px #fffbe0,0 0 0 10px #f3b52f,0 0 0 12px #7a4708,0 0 49px 18px #ffd24ab0; } .copy.gold-card .back { transform:rotateY(180deg) scale(.2857); }
+.copy .gold-flare { inset:0; background:radial-gradient(#fff,#ffe99a); }

@@ -16,6 +16,8 @@ import { startCamera, cameraOn, setShape, keepZoom, grab, view } from './camera.
 import * as scanner from './auto.js';
 import { autoView } from './autoview.js';
 import * as signal from './signal.js';
+import * as tricks from './tricks.js';
+import { WIDE, TALL } from './trickkit.js';
 import { keepFresh } from './update.js';
 import { VERSION } from './version.js';
 import { isSearch, byName, look, prepare, EXAMPLES } from './finder.js';
@@ -40,11 +42,15 @@ let others = [];
 let tray = [], collect = settings.get('collect') === '1'; const fresh = new Set();
 const cardAt = p => typeof p === 'string' ? guests.get(p) : set.cards[p];
 const homeOf = c => library?.home.get(c.id) || (c.set && c.set !== set?.code ? { code: c.set, name: c.sn, cards: [c], entries: [], part: true } : set);
-const worker = new Worker('js/worker.js', { type: 'module' }), jobs = new Map();
-worker.onmessage = ({ data }) => { const j = jobs.get(data.id); jobs.delete(data.id); data.error ? j.no(new Error(data.error)) : j.ok(data.result); };
-worker.onerror = () => { for (const j of jobs.values()) j.no(new Error('Recognition stopped. Reload the app.')); jobs.clear(); };
+function helper(file) {
+  const worker = new Worker(file, { type: 'module' }), jobs = new Map();
+  worker.onmessage = ({ data }) => { const j = jobs.get(data.id); jobs.delete(data.id); data.error ? j.no(new Error(data.error)) : j.ok(data.result); };
+  worker.onerror = () => { for (const j of jobs.values()) j.no(new Error('Recognition stopped. Reload the app.')); jobs.clear(); };
+  return { worker, ask: (what, give = []) => new Promise((ok, no) => { const id = crypto.randomUUID(); jobs.set(id, { ok, no }); worker.postMessage({ id, ...what }, give); }) };
+}
+// One reads pages and cards. The other, from when it is first needed, finds out which printing a card is.
+const { worker, ask } = helper('js/worker.js'); let teller = null;
 let ready = null; // the card library being opened in the worker, or open
-const ask = (what, give = []) => new Promise((ok, no) => { const id = crypto.randomUUID(); jobs.set(id, { ok, no }); worker.postMessage({ id, ...what }, give); });
 
 // ---------- collection ----------
 const total = c => { const o = owned.get(c.id); return o ? o.n + o.f : 0; };
@@ -175,11 +181,16 @@ async function askPrices(cards) {
   for (const code of new Set(got.map(c => c.set))) { const old = readPrices('prices:' + code); save('prices:' + code, { at: old?.at || 1, // not the prices of the whole set, so still to be fetched
     usd: { ...old?.usd, ...Object.fromEntries(got.filter(c => c.set === code).map(c => [c.id, usd[c.id]])) } }); }
 }
-// The most valuable card in these pockets, for signal.js, which shows and says what it is worth. A price that is not here yet is waited for, but not long.
+// The most valuable card in these pockets, for signal.js, which shows and says what it is worth. What is not known yet is waited for, but not long: its
+// price, and which printing it is, if some of those that it could be have a price of another level.
+const telling = new WeakMap(); // pocket -> { cards: the printings it could be, begin(): find out now, done: a promise, once it is known, or cannot be }
 async function valueIn(pockets) {
-  const cards = pockets.filter(x => x.status === 'sure').map(x => cardAt(x.card)).filter(Boolean);
-  if (!rate || cards.some(c => !usdOf(c).length)) await Promise.race([Promise.all([priceGuests(cards), rate ? null : freshRate()]), new Promise(ok => setTimeout(ok, 2500))]).catch(() => {});
-  const [best] = cards.map(c => ({ dollars: price(c), name: front(c) })).filter(v => v.dollars != null).sort((a, b) => b.dollars - a.dollars);
+  const sure = pockets.filter(x => x.status === 'sure'), cards = () => sure.map(x => cardAt(x.card)).filter(Boolean), could = x => telling.get(x)?.cards || [], late = new Promise(ok => setTimeout(ok, 2500)), wait = l => Promise.race([Promise.all(l), late]).catch(() => {});
+  const all = [...cards(), ...sure.flatMap(could)];
+  if (!rate || all.some(c => !usdOf(c).length)) await wait([priceGuests(all), rate ? null : freshRate()]);
+  const open = sure.filter(x => new Set([cardAt(x.card), ...could(x)].filter(Boolean).map(c => signal.levelOf(price(c)))).size > 1);
+  if (open.length) { await wait(open.map(x => { const t = telling.get(x); t.begin(); return t.done; })); if (cards().some(c => !usdOf(c).length)) await wait([priceGuests(cards())]); }
+  const [best] = cards().map(c => ({ dollars: price(c), name: front(c) })).filter(v => v.dollars != null).sort((a, b) => b.dollars - a.dollars);
   return best ? { ...best, price: money(best.dollars) } : null;
 }
 async function refreshPrices(force) {
@@ -275,10 +286,11 @@ async function file(r, photo, grid, home, into) {
   const doubtful = s.slots.flatMap((x, i) => { const { among, list } = x; delete x.among; delete x.list; return (among || list) && x.status === 'sure' ? [[i, { among, list }]] : []; });
   if (know.size) s.cards = cardsOn(s.slots, know);
   await (into ? keep(s) : lay(s));
-  const card = mixed(s) && single(s) && s.slots[0].status === 'sure' && cardAt(s.slots[0].card);
-  if (card) toast(`${front(card)}, ${card.sn}${s.out ? '' : ': added'}.`);
+  const [x] = s.slots, one = () => mixed(s) && single(s) && x.status === 'sure' && !x.byHand && cardAt(x.card), name = c => toast(`${front(c)}, ${c.sn}${s.out ? '' : ': added'}.`), card = one();
+  if (card) name(card);
   else if (mixed(s) && set !== anySet) toast(`These cards are not from ${set.name}${s.out ? '' : ', but they are in My Collection now'}.`);
-  arrived(s); tellSets(s, doubtful).catch(() => {});
+  arrived(s); const told = tellSets(s, doubtful); performAll(s).catch(() => {});
+  told?.begin(); told?.done.then(() => { const now = one(); if (card && now && now.id !== card.id) name(now); });
   if (s.cards) priceGuests(s.cards).then(drawScans);
   return s.slots;
 }
@@ -370,8 +382,14 @@ const buzz = s => navigator.vibrate?.(s.slots.some(x => x.status === 'check') ? 
 // `view`: the photo of the card alone, for one of the auto scanner's.
 // If the card also came out in The List, only the symbol in the corner tells the two apart, so that is looked at after the set is known.
 const SYMBOL = 1; // how clearly it has to be there: among 650 photos of cards that do not have it, none came near this
-async function tellSets(s, doubtful, view = null) {
-  if (navigator.connection?.saveData) return;
+// It begins when begin() is called: at once, or, while the auto scanner watches, as soon as that has nothing else to do.
+function tellSets(s, doubtful, view = null) {
+  if (!doubtful.length || navigator.connection?.saveData) return null;
+  let begin; const done = new Promise(ok => { begin = ok; }).then(() => tellAll(s, doubtful, view)).catch(() => {}), job = { begin, done };
+  for (const [i, { among = [], list = [] }] of doubtful) { const x = s.slots[i], c = x && cardAt(x.card); if (c) telling.set(x, { ...job, cards: [...among, ...[c, ...among].map(c => twinOnList(c, list)).filter(Boolean)] }); }
+  return job;
+}
+async function tellAll(s, doubtful, view) {
   const open = doubtful.map(([i, hints]) => ({ i, x: s.slots[i], ...hints })).filter(({ x }) => x), still = x => x.status === 'sure' && !x.byHand;
   await tellApart(s, open.filter(({ x, among }) => among && still(x) && x.others).map(({ i, x, among }) => ({ i, x, cards: among })), view);
   await tellApart(s, open.flatMap(({ i, x, list }) => { const c = list && still(x) && cardAt(x.card), twin = c && twinOnList(c, list); return twin ? [{ i, x, cards: [c, twin], corner: true }] : []; }), view);
@@ -380,7 +398,7 @@ async function tellApart(s, open, view) {
   const picture = async c => { const r = await fetch(c.img.replace('/small/', '/normal/')); if (!r.ok) throw new Error(r.status); return r.blob(); };
   const pockets = (await Promise.all(open.map(async o => ({ ...o, slot: view ? 0 : o.i, pose: o.x.pose, was: o.x.card, pictures: await Promise.all(o.cards.map(picture)).catch(() => null) })))).filter(p => p.pictures);
   if (!pockets.length) return;
-  const answers = await ask({ tell: { ...(view || { photo: s.photo, map: s.map, cols: gridOf(s)[0] }), pockets: pockets.map(({ slot, pose, pictures, corner }) => ({ slot, pose, pictures, corner })) } });
+  const answers = await (teller ||= helper('js/tellworker.js')).ask({ tell: { ...(view || { photo: s.photo, map: s.map, cols: gridOf(s)[0] }), pockets: pockets.map(({ slot, pose, pictures, corner }) => ({ slot, pose, pictures, corner })) } });
   await inTurn(async () => {
     if (!alive(s)) return;
     const own = mixed(s) && !s.known && !s.out ? await ownPage(s) : null;
@@ -480,7 +498,7 @@ async function scan(canvas, shot, grid, into) {
 // of a page, but in every pocket the photo of that card. One that it is not sure of waits there in orange, and turns green when it is. A page takes
 // FULL cards, so that storing it again with every new one stays quick.
 const FULL = 30;
-let table = null; // while the camera watches: { engine, view, page, slots: key -> { page, slot }, told, later }
+let table = null; // while the camera watches: { engine, view, page, slots: key -> { page, slot }, told, later, seen, orange }
 function watchTable() {
   if (table) return;
   const t = table = { engine: null, view: autoView(view), page: null, slots: new Map(), told: [], later: [], seen: Date.now(), orange: 0 };
@@ -490,8 +508,8 @@ function watchTable() {
     t.view.see(cards, label);
     const now = Date.now(), open = cards.filter(c => c.state !== 'done').length;
     if (cards.length) t.seen = now; if (!cards.some(c => c.state === 'check')) t.orange = now;
-    t.view.say(!cards.length ? now - t.seen > 1500 ? 'Hold the phone above your cards' : '' : now - t.orange > 4000 ? 'Orange card? Tilt the phone a little, or go closer' : '');
     if (!open) tellNext(t); // nothing to do for the reader right now
+    t.view.say(!cards.length ? now - t.seen > 1500 ? 'Hold the phone above your cards' : '' : now - t.orange > 4000 ? 'Orange card? Tilt the phone a little, or go closer' : '');
   };
   t.view.say('Getting ready\u2026');
   const go = async () => {
@@ -506,12 +524,24 @@ function stopTable() {
   const t = table; if (!t) return;
   table = null; t.engine?.stop(); t.view.close(); tellNext(t);
 }
-// Which of several printings it is takes longer to find out (see tellSets), so that waits until there is time: one of them now and then while the
-// camera watches, and the rest when it is off.
+// Which of several printings it is takes longer to find out, and only matters at once if the price depends on it (see valueIn). The rest waits until there is time: one
+// of them now and then while the camera watches, and all that are left when it is off.
 async function tellNext(t) {
   if (t.telling || !t.later.length) return; t.telling = true;
-  do { const { page, slot, hints, view } = t.later.shift(), i = page.slots.indexOf(slot); if (i >= 0) await tellSets(page, [[i, hints]], view).catch(() => {}); } while (t.later.length && table !== t);
+  do { const { begin, done } = t.later.shift(); begin(); await done; } while (t.later.length && table !== t);
   t.telling = false;
+}
+// The little show of a scanned card (tricks.js), as soon as it is known what it is worth. picture: a canvas with the card. from(), to(): as there.
+async function perform(slot, picture, from, to) { const v = await valueIn([slot]); if (!$('scan').hidden) tricks.play(signal.levelOf(v?.dollars), picture, from(), to); }
+const tiny = async blob => { const b = await createImageBitmap(blob), c = el('canvas', { width: 252, height: 352 }); c.getContext('2d').drawImage(b, 0, 0, 252, 352); b.close(); return c; };
+// All cards of a page that was just read, each from its pocket in the grid over the camera's picture, down to the button that counts the pages
+async function performAll(s) {
+  const sure = s.slots.flatMap((x, i) => x.status === 'sure' ? [i] : []); if (!tricks.on() || !sure.length) return;
+  const cut = await crops(s, sure), pictures = sure.map(i => cut(i)), [cols, rows] = gridOf(s), cells = $('guide').children, live = cameraOn() && cells.length === s.slots.length; cut.done();
+  const from = i => { const r = live && cells[i].getBoundingClientRect(); return r ? [r.left + r.width / 2, r.top + r.height / 2] : [innerWidth * (i % cols + .5) / cols, innerHeight * (.25 + .4 * (Math.floor(i / cols) + .5) / rows)]; };
+  // All at once, and only the most valuable one takes its time
+  const worths = (await Promise.all(sure.map(i => valueIn([s.slots[i]])))).map(v => v?.dollars ?? null), best = worths.indexOf(Math.max(...worths)); if ($('scan').hidden) return;
+  sure.forEach((i, n) => tricks.play(signal.levelOf(worths[n]), pictures[n], from(i), live ? () => $('camStop') : null, n !== best));
 }
 // One card alone, as it is kept: straight, and without its surroundings.
 async function cutOut({ photo, map, grid = [1, 1] }, pose) { const cut = await crops({ photo, map, grid, slots: [{ pose }] }), blob = await new Promise(ok => cut(0, 504).toBlob(ok, 'image/jpeg', .85)); cut.done(); return blob; }
@@ -526,22 +556,22 @@ const capture = (t, { key, result, photo, map }, sure, into = collect) => inTurn
   if (sure) t.told = [...t.told, result].slice(-40);
   const shot = await cutOut({ photo, map }, x.pose), { among, list } = x; delete x.among; delete x.list;
   Object.assign(x, { shot, shotScore: Math.max(.5, x.score || 0), seen: sure || null });
-  let page = old?.page || t.page; const c = sure && cardAt(x.card);
+  let page = old?.page || t.page; const c = sure && cardAt(x.card), slot = old ? Object.assign(old.slot, x) : x;
   await together(async () => {
     if (!old && (!page || !alive(page) || page.slots.length >= FULL || !page.out !== into)) {
       page = t.page = { id: Date.now() + Math.random(), set: ANY, auto: true, photo: null, map: null, grid: LAYOUTS[0], slots: [], cards: [], ...(into ? {} : { out: true }) };
       const list = into ? mixedPages() : tray; list.push(page); list.sort(newest);
     }
-    const slot = old ? Object.assign(old.slot, x) : x;
     if (!old) page.slots.push(slot);
     const now = [...know.values()].filter(c => c.id === x.card || x.candidates.some(k => k.card === c.id)), ids = new Set(now.map(c => c.id));
     page.cards = [...page.cards.filter(c => !ids.has(c.id)), ...now];
     if (sure) await mark(page, slot, x.card, true);
     await put('scans', page); t.slots.set(key, { page, slot });
-    if (among || list) t.later.push({ page, slot, hints: { among, list }, view: { photo, map, cols: 1 } });
   });
+  const told = sure && (among || list) && tellSets(page, [[page.slots.indexOf(slot), { among, list }]], { photo, map, cols: 1 }); if (told) t.later.push(told);
   last = [page]; fresh.add(page.id); drawScans();
-  if (table === t) { t.view.add(key, shot, sure, () => { const s = t.slots.get(key); if (s && alive(s.page)) fix(s.page, s.page.slots.indexOf(s.slot)); }); if (sure) { shots++; signal.capture(x); } }
+  if (table === t) { t.view.add(key, shot, sure, () => { const s = t.slots.get(key); if (s && alive(s.page)) fix(s.page, s.page.slots.indexOf(s.slot)); }); if (sure) { shots++; signal.capture(slot); } }
+  if (sure && tricks.on()) perform(slot, await tiny(shot), table === t ? () => { const on = t.view.place(key).on; return on && [on[0], on[1], on[2], on[3] / WIDE, on[4] / TALL, on[5]]; } : () => [innerWidth * (.2 + .6 * Math.random()), innerHeight * (.3 + .3 * Math.random())], table === t ? () => t.view.place(key).picture : null);
   if (c) { clearTimeout(t.price); t.price = setTimeout(() => priceGuests(page.cards).then(() => { drawScans(); }), 600); }
 }).catch(e => toast(e.message));
 // The same from a photo of a table. Returns the pockets, as a scan does.
@@ -1707,7 +1737,7 @@ async function openCamera() {
   if (auto && !await openLibrary()) return;
   if (auto && !set) await inTurn(() => useSet(anySet));
   shots = 0; delete $('camStop').dataset.n;
-  await startCamera(() => { stopTable(); invite(); if (shots) scrollTo({ top: ['last', 'tray', 'scans'].map($).find(e => !e.hidden).getBoundingClientRect().top + scrollY - document.querySelector('header').offsetHeight - 8, behavior: 'smooth' }); });
+  await startCamera(() => { stopTable(); tricks.clear(); invite(); if (shots) scrollTo({ top: ['last', 'tray', 'scans'].map($).find(e => !e.hidden).getBoundingClientRect().top + scrollY - document.querySelector('header').offsetHeight - 8, behavior: 'smooth' }); });
   if (cameraOn() && auto) watchTable();
 }
 $('camStart').onclick = openCamera;
@@ -1740,7 +1770,7 @@ const drawCollect = () => $('collect').ariaChecked = String(collect);
 $('collect').onclick = () => { collect = !collect; save('collect', collect ? 1 : 0); drawCollect(); toast(collect ? 'On: what you scan goes straight into My Collection.' : 'Off: what you scan is only shown, until you add it.'); };
 drawCollect();
 $('trayAdd').onclick = () => addPages(onlyShown()); $('trayClear').onclick = askClear;
-signal.start(toast, settings, valueIn);
+signal.start(toast, settings, valueIn); tricks.start(toast, settings);
 $('shoot').onclick = () => { const photo = grab(SHARP); if (photo) signal.photo(take(photo, photo.width, photo.height).read); };
 $('pick').onclick = () => $('file').click();
 $('file').onchange = async () => {

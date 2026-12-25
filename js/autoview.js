@@ -7,8 +7,10 @@
 //   v.move(m)                       how the picture has moved since: nine numbers, see `drift` of auto.js; null: not at all
 //   v.add(key, photo, sure, open)   the photo of a card that was captured, or that stays orange. With the same key, it takes the place of the first
 //   v.drop(key)                     takes it out of the row again
+//   v.place(key)                    where a card is now, for tricks.js: { on, picture }: how its outline lies on the screen, see `lie`, and its picture in the row. null if it has none
 //   v.say(text)                     a line at the top. Nothing: none
 //   v.close()                       takes everything away
+import { through } from './auto.js';
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const svg = (tag, props = {}) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in props) e.setAttribute(k, props[k]); return e; };
 const MOST = 60; // pictures in the row
@@ -22,6 +24,12 @@ export function moveOnScreen({ x, y, k }, [a, b, c, d, e, f, g, h, i]) {
   return m.map(v => v / I);
 }
 const css = ([a, b, c, d, e, f, g, h, i]) => `matrix3d(${[a, d, 0, g, b, e, 0, h, 0, 0, 1, 0, c, f, 0, i].map(v => +v.toFixed(9)).join()})`;
+// The middle of a card, how far it is turned from upright, in degrees, its width, its height, and how far its upper edge is turned from where it would be square to the sides, because
+// the camera sees most cards at a slant. on: its corners from its own top left
+export function lie(on) {
+  const [a, b, c, d] = on, along = (p, q, r, s) => [0, 1].map(n => (q[n] - p[n] + r[n] - s[n]) / 2), [x, y] = along(a, b, c, d), [u, v] = along(a, d, c, b), turn = Math.atan2(y, x) * 180 / Math.PI;
+  return [...[0, 1].map(n => (a[n] + b[n] + c[n] + d[n]) / 4), turn, Math.hypot(x, y), Math.hypot(u, v), (turn - Math.atan2(-u, v) * 180 / Math.PI + 540) % 360 - 180];
+}
 // A tag lies across the middle of the card, and is as wide as the card is there at least, however it is turned.
 export function tagPlace(corners) {
   const [x, y] = [0, 1].map(n => corners.reduce((t, p) => t + p[n], 0) / 4), side = i => Math.hypot(corners[i][0] - corners[(i + 1) % 4][0], corners[i][1] - corners[(i + 1) % 4][1]);
@@ -35,6 +43,7 @@ export function autoView(view) {
   moving.style.cssText = 'position:absolute;inset:0;transform-origin:0 0;will-change:transform'; lines.style.overflow = 'visible'; moving.append(lines); marks.append(moving); document.getElementById('cam').append(marks, hint); document.querySelector('.controls').append(tally); document.getElementById('scan').append(row);
   const count = () => { number.textContent = [...pictures.values()].filter(p => p.sure).length + gone; };
   let gone = 0; // captured ones that are not in the row any more, because it is long enough
+  let moved = null; // how the picture has moved since the outlines were drawn
 
   return {
     see(list, label = (key, name) => [name]) {
@@ -45,13 +54,13 @@ export function autoView(view) {
         let c = cards.get(key);
         if (!c) { cards.set(key, c = { line: svg('polygon'), tag: el('span', { className: 'tag', hidden: true }) }); lines.append(c.line); moving.append(c.tag); }
         const on = corners.map(p => onScreen(part, p)), [title, price, level] = state === 'done' ? label(key, name) : [], said = title ? `${title} ${price || ''}` : '';
-        c.line.setAttribute('points', on.map(p => p.map(v => v.toFixed(1)).join()).join(' '));
+        c.on = on; c.line.setAttribute('points', on.map(p => p.map(v => v.toFixed(1)).join()).join(' '));
         if (c.state !== state) c.line.setAttribute('class', c.state = state); // only then, so that the flash of a new capture is not started again
         if (c.said !== said) { c.said = said; c.tag.hidden = !said; c.tag.replaceChildren(el('b', { textContent: title || '' }), ...(price ? [el('i', { className: `v${level}`, textContent: price })] : [])); }
         if (said) { const { x, y, width } = tagPlace(on); c.tag.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`; c.tag.style.maxWidth = `${Math.max(56, width + 6).toFixed(0)}px`; }
       }
     },
-    move(m) { const part = m && view(); moving.style.transform = part ? css(moveOnScreen(part, m)) : ''; },
+    move(m) { const part = m && view(); moved = part ? moveOnScreen(part, m) : null; moving.style.transform = moved ? css(moved) : ''; },
     add(key, photo, sure, open) {
       const was = pictures.get(key), url = URL.createObjectURL(photo), b = el('button', { className: sure ? 'sure' : 'check', ariaLabel: sure ? 'Captured card' : 'Card to check', onclick: open }, el('img', { src: url, alt: '' }));
       if (was) { was.b.replaceWith(b); URL.revokeObjectURL(was.url); pictures.delete(key); } else row.prepend(b);
@@ -61,6 +70,7 @@ export function autoView(view) {
       count();
     },
     drop(key) { const p = pictures.get(key); if (p) { p.b.remove(); URL.revokeObjectURL(p.url); pictures.delete(key); count(); } },
+    place(key) { const on = cards.get(key)?.on; return { on: on ? lie(moved ? on.map(p => through(moved, p)) : on) : null, picture: pictures.get(key)?.b || null }; },
     say(text = '') { if (hint.textContent !== text) hint.textContent = text; hint.hidden = !text; },
     close() { for (const e of [marks, hint, row, tally]) e.remove(); for (const p of pictures.values()) URL.revokeObjectURL(p.url); cards.clear(); pictures.clear(); },
   };
