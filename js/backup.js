@@ -3,6 +3,7 @@
 // Drive, but not a zip file. Renamed to .zip, it opens in any other program too.
 import { crc, part, zip, unzip } from './zip.js';
 import { ANY, samePage } from './anyset.js';
+import { clean } from './folders.js';
 
 // Backups have kept the name of Binder Scanner, so that those made with it can still be loaded.
 const APP = 'mtg-binder-scanner', VERSION = 2, TITLE = 'My Magic backup';
@@ -19,7 +20,7 @@ export function summary({ owned, scans }) {
 // ---------- saving ----------
 // data: { sets, scans, owned } as they are stored, shapes: { set code: [across, down] }, and `open`: the code of the set in use.
 // `made` is the time, `day` that time as a date to read, and `address` where the app is.
-export async function saveBackup({ sets, scans, owned, shapes = {}, open = null }, { made, day, address, progress = () => {} }) {
+export async function saveBackup({ sets, scans, owned, shapes = {}, open = null, folders = [] }, { made, day, address, progress = () => {} }) {
   const parts = [], taken = new Set(), used = new Set([...owned, ...scans].map(o => o.set)), pages = [];
   // Photos are read one at a time for their checksums, and are not kept in memory.
   const photo = async (name, blob) => {
@@ -40,7 +41,7 @@ export async function saveBackup({ sets, scans, owned, shapes = {}, open = null 
     parts.push(part(prints, all));
     return { ...s, prints, entries: entries.map(e => e.card) };
   });
-  const info = JSON.stringify({ app: APP, v: VERSION, made, open, shapes, owned, sets: lists, scans: pages }).replace(/</g, '\\u003c');
+  const info = JSON.stringify({ app: APP, v: VERSION, made, open, shapes, folders, owned, sets: lists, scans: pages }).replace(/</g, '\\u003c');
   return zip([part('backup.json', info), ...parts], 'text/html', front({ day, address, about: summary({ owned, scans }) }));
 }
 
@@ -105,7 +106,7 @@ export async function readBackup(file, progress = () => {}) {
       scans.push({ ...s, photo: await photo(s.photo), slots });
       progress(scans.length, info.scans.length);
     }
-    return { made: info.made, open: info.open === ANY || sets.some(s => s.code === info.open && !s.part) ? info.open : sets.find(s => !s.part)?.code ?? (sets.length ? ANY : null), shapes: info.shapes || {}, owned: info.owned, sets, scans };
+    return { made: info.made, open: info.open === ANY || sets.some(s => s.code === info.open && !s.part) ? info.open : sets.find(s => !s.part)?.code ?? (sets.length ? ANY : null), shapes: info.shapes || {}, folders: clean(info.folders), owned: info.owned, sets, scans };
   } catch (e) { throw [UNREAD, DAMAGED].includes(e.message) ? e : new Error(DAMAGED); }
 }
 

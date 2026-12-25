@@ -16,6 +16,7 @@ import * as signal from './signal.js';
 import { keepFresh } from './update.js';
 import { VERSION } from './version.js';
 import { isSearch, byName, look, prepare, EXAMPLES } from './finder.js';
+import * as shelf from './folders.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
@@ -47,16 +48,17 @@ async function setCount(card, n, f, loose = 0) {
 }
 // What belongs together is stored at once, so that a page is never kept without its cards, or its cards without the page, also if the
 // app is closed or the phone is full in between.
-let pending = null;
+let pending = null, turned = []; // `turned`: [id, id], cards that turned out to be of another printing
 const put = async (s, v) => { if (pending) pending[s].set(s === 'sets' ? v.code : v.id, v); else await db.put(s, v); };
 const del = async (s, k) => { if (pending) pending[s].set(k, null); else await db.del(s, k); };
 const setOf = async code => pending?.sets.get(code) || await db.get('sets', code);
 async function together(job) {
-  const all = pending = { sets: new Map(), scans: new Map(), owned: new Map() };
+  const all = pending = { sets: new Map(), scans: new Map(), owned: new Map() }; turned = [];
   try {
     const result = await job(), of = f => Object.fromEntries(Object.entries(all).map(([s, m]) => [s, f([...m])]));
     pending = null;
     await db.change(of(l => l.map(([, v]) => v).filter(Boolean)), [], of(l => l.filter(([, v]) => !v).map(([k]) => k)));
+    if (turned.length) keepFolders(turned.reduce((l, [from, to]) => shelf.follow(l, from, to), folders));
     return result;
   } catch (e) { pending = null; await reload(); drawScans(); drawCards(); throw e; }
 }
@@ -79,6 +81,7 @@ async function adopt(card) { const s = addCard(await setOf(card.set), card); if 
 // On pages without a set, `each` pocket is a copy of its own, so a second one counts too. `one` on the pocket says that it did. `twin` is
 // the same pocket on the same page scanned with its set, if that has stood for this card so far (see twinOf): from now on this one does.
 async function record(slot, pos, each = false, twin = null) {
+  const was = cardAt(slot.card ?? slot.added);
   if (slot.added != null && slot.added !== pos) await takeBack(slot);
   if (typeof pos === 'string') await adopt(cardAt(pos));
   if (pos != null && slot.added !== pos) {
@@ -89,6 +92,7 @@ async function record(slot, pos, each = false, twin = null) {
       await (o.loose ? setCount(c, o.n, o.f, o.loose - 1) : foilOnly(c) ? setCount(c, o.n, o.f + 1) : setCount(c, o.n + 1, o.f));
       slot.added = pos; if (each) slot.one = true;
     }
+    if (was && was.id !== c.id && front(was) === front(c) && !total(was)) turned.push([was.id, c.id]);
   }
   slot.card = pos;
 }
@@ -243,7 +247,7 @@ async function file(r, photo, grid, home) {
     for (const slot of s.slots) if (slot.status === 'sure') { const p = slot.card; slot.card = null; await record(slot, p); }
     scans.unshift(s); await put('scans', s);
   });
-  drawScans(); buzz(s); tellSets(s, doubtful).catch(() => {});
+  lastPage = s; drawScans(); buzz(s); tellSets(s, doubtful).catch(() => {});
   if (s.cards) priceGuests(s.cards).then(drawScans);
   return s.slots;
 }
@@ -342,7 +346,7 @@ async function fileMixed(s) {
   const [first] = s.slots, card = first.status === 'sure' && cardAt(first.card);
   if (one && card) toast(`${front(card)}, ${card.sn}: added.`);
   else if (set !== anySet) toast(`These cards are not from ${set.name}. They are in your collection now, and the page is under \u201cAny set\u201d.`);
-  drawScans(); buzz(s);
+  lastPage = s; drawScans(); buzz(s);
   priceGuests(s.cards).then(drawScans);
   return s.slots;
 }
@@ -374,7 +378,17 @@ function slotName(x) {
   const c = cardAt(x.status === 'sure' ? x.card : x.expected ?? (typeof x.card === 'string' ? x.card : null));
   return c ? `${c.num} ${front(c)}${x.status === 'check' ? '?' : ''}` : x.status === 'check' ? 'Check this one' : 'Empty';
 }
+// The cards on a page that the app is sure of, or that you said are there.
+const cardsOnPage = s => [...new Map(s.slots.filter(x => x.status === 'sure').map(x => cardAt(x.card)).filter(Boolean).map(c => [c.id, c])).values()];
+let lastPage = null; // the last picture since the app was opened
+function drawLast() {
+  const b = $('last'), cards = lastPage && (scans.includes(lastPage) || (mixed(lastPage) && others.includes(lastPage))) ? cardsOnPage(lastPage) : [];
+  if (!b) return;
+  b.hidden = !cards.length || !!testing;
+  if (cards.length) { b.textContent = cards.length === 1 ? 'Add this card to a folder' : `Add these ${cards.length} cards to a folder`; b.onclick = () => toFolder(cardsOnPage(lastPage), null, () => { lastPage = null; drawLast(); }); }
+}
 function drawScans() {
+  drawLast();
   $('scans').replaceChildren(...scans.map(s => {
     const n = k => s.slots.filter(x => x.status === k).length, unsure = n('check'), gone = n('empty') + n('behind');
     return el('button', { className: 'scan', onclick: () => review(s) },
@@ -446,7 +460,7 @@ async function review(s) {
   };
   show(title(s), null, s.startSure || mixed(s) ? null : el('p', { className: 'note', textContent: 'This page could sit in more than one place in the set. Enter the number of its first card below, then tap Reread.' }), el('div', { className: 'pockets', style: `--cols:${gridOf(s)[0]}` }, ...tiles),
     mixed(s) ? null : el('div', { className: 'row' }, el('label', {}, 'First card number', first), el('button', { textContent: 'Reread', onclick: redo })),
-    el('div', { className: 'row' }, el('button', { textContent: 'Remove from list', onclick: () => mixed(s) && !s.known && s.slots.some(x => x.added != null) ? askDrop() : drop(false) })));
+    el('div', { className: 'row' }, cardsOnPage(s).length ? el('button', { className: 'fi', textContent: 'Add to folder', onclick: () => toFolder(cardsOnPage(s), () => review(s)) }) : null, el('button', { textContent: 'Remove from list', onclick: () => mixed(s) && !s.known && s.slots.some(x => x.added != null) ? askDrop() : drop(false) })));
   const drop = cards => inTurn(() => together(async () => {
     const n = cards ? s.slots.filter(x => x.added != null).length : 0;
     if (cards) for (const x of s.slots) if (x.added != null) await record(x, null);
@@ -514,7 +528,7 @@ async function fix(s, i) {
       tcgplayer(need), store(need), games401(need),
       el('details', {}, el('summary', { textContent: 'Not empty? Choose the card in this pocket' }), el('div', { className: 'pair' }, crop(i)), list, el('div', { className: 'row' }, search)));
   }
-  show(`Pocket ${i + 1}`, () => review(s), el('div', { className: 'pair' }, crop(i), el('div', {}, el('button', { textContent: 'Empty pocket', onclick: () => choose(null) }), x.status === 'sure' ? counts(set.cards[x.card]) : null)),
+  show(`Pocket ${i + 1}`, () => review(s), el('div', { className: 'pair' }, crop(i), el('div', {}, el('button', { textContent: 'Empty pocket', onclick: () => choose(null) }), x.status === 'sure' ? counts(set.cards[x.card], () => fix(s, i)) : null)),
     ...(x.status === 'sure' ? [tcgplayer(set.cards[x.card]), store(set.cards[x.card]), games401(set.cards[x.card])] : []),
     el('p', { className: 'note', textContent: 'Which card is in this pocket?' }), list, el('div', { className: 'row' }, search));
 }
@@ -542,17 +556,17 @@ async function fixAny(s, i) {
   let typed = 0;
   search.oninput = async () => { const q = search.value.trim(), n = ++typed; if (!q) return suggest(); const l = await ask({ find: q }).catch(() => []); if (n === typed) list.replaceChildren(...(l.length ? l.map(option) : [el('p', { className: 'note', textContent: 'No card with that name.' })])); };
   const behind = x.status === 'behind' && cardAt(x.behind);
-  show(pockets(s) === 1 ? 'Single card' : `Pocket ${i + 1}`, () => review(s), el('div', { className: 'pair' }, crop(i), el('div', {}, el('button', { textContent: 'Empty pocket', onclick: () => choose(null) }), sure ? counts(c) : null)),
+  show(pockets(s) === 1 ? 'Single card' : `Pocket ${i + 1}`, () => review(s), el('div', { className: 'pair' }, crop(i), el('div', {}, el('button', { textContent: 'Empty pocket', onclick: () => choose(null) }), sure ? counts(c, () => fixAny(s, i)) : null)),
     behind ? el('p', { className: 'note', textContent: `${front(behind)} is in the same pocket of the page you scanned next, so this pocket counts as empty. If you have a second one here, tap it below.` }) : null, list, el('div', { className: 'row' }, search), ...(sure ? [tcgplayer(c), store(c), games401(c)] : []));
 }
 
-function counts(c) {
+function counts(c, again) {
   const box = el('div'), draw = () => {
     const o = owned.get(c.id) || { n: 0, f: 0 };
     const line = (name, key) => el('div', { className: 'step' }, name, el('div', {},
       el('button', { textContent: '−', ariaLabel: `One less ${name}`, disabled: !o[key], onclick: () => change(key, -1) }), el('output', { textContent: o[key] }), el('button', { textContent: '+', ariaLabel: `One more ${name}`, onclick: () => change(key, 1) })));
     box.replaceChildren(...(foilOnly(c) ? [] : [line('Regular', 'n')]), ...(c.finishes.some(f => f !== 'nonfoil') ? [line('Foil', 'f')] : []),
-      ...(o.n && !o.f && c.finishes.includes('foil') ? [el('button', { textContent: 'It is a foil', onclick: async () => { await setCount(c, o.n - 1, 1); draw(); drawCards(); } })] : []));
+      ...(o.n && !o.f && c.finishes.includes('foil') ? [el('button', { textContent: 'It is a foil', onclick: async () => { await setCount(c, o.n - 1, 1); draw(); drawCards(); } })] : []), ...(o.n + o.f ? [folderButton(c, again)] : []));
   };
   const change = async (k, d) => { const o = { n: 0, f: 0, ...owned.get(c.id) }; o[k] += d; await setCount(c, o.n, o.f); draw(); drawCards(); };
   draw(); return box;
@@ -803,11 +817,11 @@ async function refreshOthers(force) {
   }
   if (everything) { await loadLibrary(); drawCards(); }
 }
-async function showEverything(on) {
-  on ||= set === anySet; $('scope').hidden = set === anySet;
+async function showEverything(on, inFolders = false) {
+  on ||= set === anySet || inFolders; $('scope').firstChild.hidden = !set || set === anySet;
   if (on) await loadLibrary();
-  everything = on;
-  for (const b of $('scope').children) b.classList.toggle('on', (b.dataset.s === 'all') === on);
+  everything = on; shelfOpen = inFolders;
+  for (const b of $('scope').children) b.classList.toggle('on', b.dataset.s === (inFolders ? 'folders' : on ? 'all' : 'one'));
   $('filter').hidden = on; drawCards();
   if (on) refreshOthers();
 }
@@ -839,15 +853,87 @@ function photo({ s, i, q }, card) {
 function openCard(c, place) {
   const o = owned.get(c.id);
   show(`#${c.num} ${c.name}`, null, everything || place ? el('p', { className: 'note', textContent: [everything && homeOf(c).name, place?.text].filter(Boolean).join('. ') }) : null,
-    ...(place?.s ? [el('div', { className: 'pair both' }, photo(place, c), el('div', { className: 'tile' }, pic(c), el('b', { textContent: 'Official picture' }))), counts(c)] : [el('div', { className: 'pair' }, el('div', { style: 'flex:none;width:38%', className: 'tile' }, pic(c)), counts(c))]),
+    ...(place?.s ? [el('div', { className: 'pair both' }, photo(place, c), el('div', { className: 'tile' }, pic(c), el('b', { textContent: 'Official picture' }))), counts(c, () => openCard(c, place))] : [el('div', { className: 'pair' }, el('div', { style: 'flex:none;width:38%', className: 'tile' }, pic(c)), counts(c, () => openCard(c, place)))]),
     o && !place?.s ? el('p', { className: 'note', textContent: `No photo of yours yet. Scan ${place ? 'this page again' : 'the page it is on'} to see it here.` }) : null, tcgplayer(c), store(c), games401(c));
 }
 function tile(c, place) {
-  const o = owned.get(c.id), from = homeOf(c);
-  return el('button', { className: `tile ${o ? 'have' : 'missing'}`, onclick: () => openCard(c, place) }, pic(c), el('b', { textContent: `#${c.num} ${c.name}` }),
+  const o = owned.get(c.id), from = homeOf(c), pick = e => { e.currentTarget.classList.toggle('picked', choose(c)); };
+  // While you choose cards, a tap chooses. Holding a card starts that, as in a photo gallery.
+  return el('button', { className: `tile ${o ? 'have' : 'missing'}${picked?.has(c.id) ? ' picked' : ''}`, onclick: e => { if (!picked) openCard(c, place); else if (o) pick(e); }, oncontextmenu: e => { if (!o) return; e.preventDefault(); if (!picked) startChoosing(); pick(e); } }, pic(c), el('b', { textContent: `#${c.num} ${c.name}` }),
     everything ? el('em', { textContent: from.name }) : null, place ? el('em', { textContent: place.text }) : null,
     el('em', { textContent: o ? `Have ${owns(o)}` : 'Missing' }), el('span', { className: 'price', textContent: money(price(c)) }));
 }
+// ---------- folders ----------
+// Cards you own, put together under a name of yours (see folders.js). `shelfOpen`: the Folders view is shown, and in it the folder with the id
+// `folder`, or all of them. `picked`: the cards you are choosing in a list, id -> card, or null.
+let folders = shelf.clean(read('folders')), shelfOpen = false, folder = null, picked = null;
+// Unlike prices, folders may not get lost without a word.
+function keepFolders(list) {
+  try { settings.set('folders', JSON.stringify(list)); } catch { toast('Not saved: your phone is out of storage space.'); return false; }
+  folders = list; return true;
+}
+const folderCards = f => { const mine = new Map(library.sets.flatMap(s => s.cards.filter(total)).map(c => [c.id, c])); return f.cards.map(id => mine.get(id)).filter(Boolean); };
+// On a card: the button, and which folders it is in.
+function folderButton(c, again) {
+  const on = shelf.holding(folders, c.id);
+  return el('div', { className: 'infolder' }, el('button', { className: 'fi', textContent: on.length ? 'Folders' : 'Add to folder', onclick: () => toFolder([c], again) }), on.length ? el('p', { className: 'note', textContent: `In ${on.map(f => f.name).join(', ')}` }) : null);
+}
+// Asks for the folder, for one card or many. A single card can be in several, so there a tap puts it in or takes it out, and you stay here.
+function toFolder(cards, back = null, after = () => {}) {
+  const ids = cards.map(c => c.id), one = cards.length === 1, what = one ? front(cards[0]) : many(cards.length, 'card');
+  const name = el('input', { placeholder: folders.length ? 'Or a new folder' : 'Name, for example To trade', maxLength: 40, ariaLabel: 'Name of a new folder', enterKeyHint: 'done' });
+  const put = (list, f) => {
+    const there = ids.filter(id => f.cards.includes(id)).length, out = one && there;
+    if (!keepFolders(out ? shelf.takeOut(list, f.id, ids) : shelf.add(list, f.id, ids))) return;
+    toast(out ? `${what} taken out of ${f.name}.` : there === ids.length ? `They are in ${f.name} already.` : `${what} added to ${f.name}.`);
+    if (one) toFolder(cards, back, after); else { back ? back() : dlg.close(); after(); }
+    if (!$('cards').hidden) drawCards();
+  };
+  const create = e => { e.preventDefault(); const { list, folder: f } = shelf.make(folders, name.value); if (f) put(list, one && f.cards.includes(ids[0]) ? { ...f, cards: [] } : f); else name.focus(); };
+  show('Add to folder', back, el('p', { className: 'note', textContent: one ? `${what}. It can be in more than one folder.` : what }),
+    el('div', { className: 'opts' }, ...folders.map(f => { const all = ids.every(id => f.cards.includes(id)); return el('button', { className: `opt${all ? ' in' : ''}`, ariaPressed: String(all), onclick: () => put(folders, f) }, el('span', { className: 'tick', textContent: all ? '\u2713' : '' }), el('span', {}, f.name, el('small', { textContent: many(f.cards.length, 'card') }))); })),
+    el('form', { className: 'row', onsubmit: create }, name, el('button', { className: folders.length ? '' : 'primary', textContent: 'Create' })));
+}
+// Asks for a name, for a new folder or another name for one.
+function askName(title, was, label, done) {
+  const name = el('input', { value: was, placeholder: 'For example To trade', maxLength: 40, ariaLabel: 'Name of the folder', enterKeyHint: 'done' }), say = el('p', { className: 'note', role: 'status' });
+  show(title, null, el('form', { className: 'row', onsubmit: e => { e.preventDefault(); const wrong = done(name.value); if (wrong) { say.textContent = wrong; name.focus(); } else dlg.close(); } }, name, el('button', { className: 'primary', textContent: label })), say);
+  name.focus(); name.select();
+}
+const TAKEN = 'You already have a folder with that name.', NAMELESS = 'Give it a name first.';
+const newFolder = () => askName('New folder', '', 'Create', name => { if (shelf.named(folders, name)) return TAKEN; const m = shelf.make(folders, name); if (!m.folder) return NAMELESS; if (keepFolders(m.list)) { folder = m.folder.id; drawCards(); } });
+function drawFolders() {
+  const f = folders.find(f => f.id === folder), bar = $('folderBar'), value = cards => rate ? `, ${money(cards.reduce((t, c) => t + worth(c), 0))}` : '';
+  if (!f) folder = null;
+  $('cards').classList.toggle('open', !!f); bar.hidden = !f; $('worth').textContent = '';
+  if (!f) {
+    stopChoosing(); $('found').textContent = ''; looking++;
+    $('sum').textContent = folders.length ? many(folders.length, 'folder') : 'No folders yet';
+    $('list').replaceChildren(...folders.map(f => { const cards = folderCards(f); return el('button', { className: 'folder', onclick: () => { folder = f.id; $('find').value = ''; drawCards(); scrollTo(0, 0); } }, el('span', { className: 'fan' }, ...cards.slice(0, 3).map(c => c.img && el('img', { src: c.img, alt: '' }))), el('b', { textContent: f.name }), el('em', { textContent: `${many(cards.length, 'card')}${cards.length ? value(cards) : ''}` })); }),
+      el('button', { className: 'folder new fi', textContent: 'New folder', onclick: newFolder }));
+    $('listNote').textContent = folders.length ? '' : 'Put cards together that belong together, like cards to trade or a deck you are building. Every card you own has a button for it.';
+    return;
+  }
+  const cards = folderCards(f), gone = f.cards.filter(id => !owned.has(id));
+  bar.replaceChildren(el('button', { textContent: '\u2039 Folders', onclick: () => { folder = null; stopChoosing(); $('find').value = ''; drawCards(); } }), el('b', { textContent: f.name }),
+    el('button', { textContent: 'Rename', onclick: () => askName('Rename folder', f.name, 'Save', name => { const list = shelf.rename(folders, f.id, name); if (!list) return shelf.tidy(name) ? TAKEN : NAMELESS; if (keepFolders(list)) drawCards(); }) }),
+    el('button', { textContent: 'Delete', onclick: () => show(`Delete ${f.name}?`, null, el('p', { textContent: 'Only the folder goes. Its cards stay in your collection.' }), el('div', { className: 'row' }, el('button', { className: 'primary', textContent: 'Delete the folder', onclick: () => { if (keepFolders(shelf.remove(folders, f.id))) { folder = null; dlg.close(); toast(`${f.name} is deleted.`); drawCards(); } } }), el('button', { textContent: 'Keep it', onclick: () => dlg.close() }))) }));
+  $('sum').textContent = many(cards.length, 'card'); $('worth').textContent = cards.length && rate ? `Worth about ${money(cards.reduce((t, c) => t + worth(c), 0))} CAD` : '';
+  return showFound(cards, c => tile(c, library.places.get(c.id)), gone.length || cards.length ? 'No cards match.' : 'This folder is empty. Go to your cards, tap Select, choose some, and add them.').then(() => {
+    if (gone.length && !$('find').value) $('listNote').replaceChildren(`${many(gone.length, 'card')} of this folder ${gone.length === 1 ? 'is' : 'are'} not in your collection any more. `, el('button', { textContent: 'Forget them', onclick: () => { if (keepFolders(shelf.takeOut(folders, f.id, gone))) drawCards(); } }));
+  });
+}
+// ---------- choosing cards in a list ----------
+let shown = []; // the cards of the list, also those that are too many to be drawn
+function choose(c) { if (!picked.delete(c.id)) picked.set(c.id, c); drawPicks(); return picked.has(c.id); }
+function drawPicks() {
+  const inside = shelfOpen && folder, n = picked?.size || 0;
+  $('picks').hidden = !picked; document.body.classList.toggle('picking', !!picked); $('select').textContent = picked ? 'Done' : 'Select';
+  $('picks').firstChild.textContent = n ? `${n} selected` : 'Tap cards'; $('pickOut').hidden = !inside; $('pickInto').disabled = $('pickOut').disabled = !n;
+}
+function startChoosing() { picked = new Map(); drawPicks(); }
+function stopChoosing() { if (!picked) return; picked = null; drawPicks(); for (const e of $('list').querySelectorAll('.picked')) e.classList.remove('picked'); }
+
 // What the search needs to know of your copies.
 const mineOf = c => { const o = owned.get(c.id); return { n: o?.n || 0, f: o?.f || 0, usd: usdOf(c)[o && !o.n ? 1 : 0] ?? null, cad: price(c) }; };
 // Shows those of `cards` that the search box asks for, as `draw` makes them, and `limit` of them at most. `none` is what to say if there are none.
@@ -861,7 +947,7 @@ async function showFound(cards, draw, none, limit = Infinity) {
     found = r.found; const mine = found.filter(total);
     say([`${many(found.length, 'card')} found${rate && mine.length ? `, ${mine.length < found.length ? 'yours are ' : ''}worth about ${money(mine.reduce((t, c) => t + worth(c), 0))}` : ''}.`, ...r.notes, r.lacking ? `${many(r.lacking, 'card')} could not be searched, because ${r.lacking === 1 ? 'its text is' : 'their texts are'} not on this phone yet. They come when you are online.` : ''].filter(Boolean).join(' '));
   } else { if (q) found = byName(cards, q); say(''); }
-  $('list').replaceChildren(...found.slice(0, limit).map(draw));
+  shown = found; $('list').replaceChildren(...found.slice(0, limit).map(draw));
   const rules = q && !found.length && !isSearch(q) && /[a-z]{3}/i.test(q) ? el('button', { textContent: `Look for \u201c${q}\u201d in the rules text`, onclick: () => searchFor(`o:"${q.replaceAll('"', '')}"`) }) : null;
   $('listNote').replaceChildren(!found.length ? el('span', { textContent: `${none} ` }) : found.length > limit ? `Showing the first ${limit} of ${found.length}. Type more to narrow it down.` : '', ...(rules ? [rules] : []));
 }
@@ -877,7 +963,8 @@ function drawEverything() {
   return showFound(mine, c => tile(c, library.places.get(c.id)), mine.length ? 'None of your cards match.' : 'No cards yet. Scan a page first.', 300);
 }
 function drawCards() {
-  drawBackup();
+  drawBackup(); $('cards').classList.toggle('shelf', shelfOpen); $('folderBar').hidden = true;
+  if (shelfOpen) return drawFolders();
   if (everything) return drawEverything();
   if (!set) { $('sum').textContent = 'Choose a set to see its cards.'; $('list').replaceChildren(); $('listNote').textContent = ''; return; }
   const have = set.cards.filter(total).length, places = placesIn([...scans, ...others], code => code === set.code ? set.cards : null);
@@ -1010,7 +1097,7 @@ function openBackup() {
     el('p', { className: 'note', textContent: `This is version ${VERSION} of the app. It updates by itself.` }));
 }
 const makeBackup = button => busily(button, async say => {
-  const data = await allData(), made = Date.now(), file = new File([await saveBackup({ ...data, open: set?.code, shapes: Object.fromEntries(data.sets.map(s => [s.code, read('grid:' + s.code)]).filter(([, g]) => g)) },
+  const data = await allData(), made = Date.now(), file = new File([await saveBackup({ ...data, folders, open: set?.code, shapes: Object.fromEntries(data.sets.map(s => [s.code, read('grid:' + s.code)]).filter(([, g]) => g)) },
     { made, day: day(made), address: new URL('.', location).href, progress: (n, all) => say(`Page ${n} of ${all}\u2026`) })], `My Magic backup ${today()}.html`, { type: 'text/html' });
   const kept = () => { save('backup', { at: made, cards: data.owned.length, pages: data.scans.length }); drawBackup(); }, send = { files: [file], title: 'My Magic backup' };
   const keep = note => {
@@ -1038,10 +1125,11 @@ async function takeIn(saved, replace) {
   const { sets, scans: pages, owned: cards } = restore(await allData(), saved, replace);
   await db.change({ sets, scans: pages, owned: cards }, replace ? ['scans', 'owned'] : []);
   for (const [code, g] of Object.entries(saved.shapes)) if (replace || !read('grid:' + code)) save('grid:' + code, g);
+  keepFolders(replace ? saved.folders || [] : shelf.join(folders, saved.folders || []));
   await reload();
   const code = !set || replace ? saved.open : set.code, open = code === ANY ? anySet : await db.get('sets', code);
   if (open && !open.part) await useSet(open);
-  if (everything) await showEverything(true); else library = null;
+  if (everything) await showEverything(true, shelfOpen); else library = null;
 }
 async function loadBackup(file, back) {
   const bar = el('progress', { max: 1, value: 0 }), title = 'Load a backup';
@@ -1101,7 +1189,7 @@ function offerMove(old, back = null) {
 // The app becomes empty, as on a new phone, and the backup is loaded into it. Nothing is deleted for that: the real cards stay
 // in their own database (see store.js), and the app goes back to it afterwards. Scanning is off meanwhile, because what is
 // scanned into a test would be lost.
-const { testing } = db, ownSetting = k => k === 'set' || k === 'backup' || k.startsWith('grid:');
+const { testing } = db, ownSetting = k => k === 'set' || k === 'backup' || k === 'folders' || k.startsWith('grid:');
 function askErase() {
   const last = lastBackup(), n = last && newCards(last), make = el('button', { className: last ? '' : 'primary', textContent: 'Make a backup', onclick: () => makeBackup(make) });
   if (!last) return show('Make a backup first', openBackup, el('p', { textContent: 'Then you can erase the app and load the backup, to see if everything comes back.' }), el('div', { className: 'row' }, make));
@@ -1137,9 +1225,9 @@ function openTest() {
 async function testResult() {
   show('Test my backup', null, el('p', { textContent: 'Comparing everything with your real cards\u2026' }), el('progress'));
   try {
-    const was = await db.real(), { cards, pages } = await lacking(await allData(), was), all = !cards && !pages;
+    const was = await db.real(), { cards, pages } = await lacking(await allData(), was), put = shelf.differing(folders, shelf.clean(JSON.parse(testing.kept.folders || '[]'))), all = !cards && !pages && !put;
     show(all ? 'Your backup works' : 'It works, but it is not up to date', null, el('p', { textContent: all ? `Everything came back exactly as it was: ${summary(was)}. Every card and photo was compared with your real ones.`
-      : `The backup loads, but these are not in it, or have changed since: ${[cards && many(cards, 'card'), pages && many(pages, 'page')].filter(Boolean).join(' and ')}. Make a new backup after the test.` }),
+      : `The backup loads, but these are not in it, or have changed since: ${[cards && many(cards, 'card'), pages && many(pages, 'page'), put && many(put, 'folder')].filter(Boolean).join(' and ')}. Make a new backup after the test.` }),
     el('p', { textContent: 'Close this to look around in your backup. Or finish the test to go on with your real cards.' }), el('div', { className: 'row' }, el('button', { className: 'primary', textContent: 'Finish the test', onclick: endTest })));
   } catch (e) { show('Test my backup', null, el('p', { textContent: `The cards could not be compared. ${e.message}` }), el('div', { className: 'row' }, el('button', { className: 'primary', textContent: 'Finish the test', onclick: endTest }))); }
 }
@@ -1210,7 +1298,7 @@ async function getLibrary(why, size) {
   return true;
 }
 async function useSet(full) {
-  const any = full === anySet;
+  const any = full === anySet; stopChoosing();
   set = full; settings.set('set', full.code); prices = readPrices('prices:' + full.code); lowest = readPrices('lowest:' + full.code);
   if (!any) worker.postMessage({ code: full.code, entries: full.entries });
   const shape = read('grid:' + full.code)?.join(); useLayout(LAYOUTS.find(g => g.join() === shape) || LAYOUTS[0]);
@@ -1218,7 +1306,7 @@ async function useSet(full) {
   $('setBtn').textContent = full.name; $('pick').disabled = !!testing;
   if (testing) $('camText').textContent = 'Scanning is off during the test.';
   else if (!cameraOn()) { $('camText').textContent = 'Fit the page in the grid, with the phone flat above it. Tilt it slightly if you see glare. If the phone\u2019s shadow falls on the page, turn on the flashlight.'; $('camStart').hidden = false; }
-  if (any) await showEverything(true); else $('scope').hidden = false;
+  $('scope').firstChild.hidden = any; if (any) await showEverything(true, shelfOpen);
   drawScans(); drawCards(); refreshPrices(); if (!any) pointBoxes(full.name);
   priceGuests([...guests.values()].filter(c => owned.has(c.id))).then(drawScans);
   // With the library on the phone, cards of other sets are found on this set's pages too.
@@ -1256,7 +1344,11 @@ $('file').onchange = async () => {
   $('file').value = ''; signal.batch(reads);
 };
 $('setBtn').onclick = chooseSet; $('csv').onclick = exportCsv; if ($('xlsx')) $('xlsx').onclick = exportExcel; if ($('page')) $('page').onclick = exportPage; if ($('backup')) $('backup').onclick = openBackup; $('reprice').onclick = async () => { if (!set) return; await refreshPrices(true); if (everything) await refreshOthers(true); if (set === anySet) toast('Prices updated.'); };
-$('scope').onclick = e => { if (e.target.dataset.s) showEverything(e.target.dataset.s === 'all'); }; 
+$('scope').onclick = e => { const { s } = e.target.dataset; if (!s) return; stopChoosing(); folder = null; if (s === 'folders' || shelfOpen) $('find').value = ''; showEverything(s !== 'one', s === 'folders'); };
+$('select').onclick = () => picked ? stopChoosing() : startChoosing(); $('pickEnd').onclick = stopChoosing;
+$('pickAll').onclick = () => { const mine = shown.filter(total), all = mine.every(c => picked.has(c.id)); picked = new Map(all ? [] : mine.map(c => [c.id, c])); drawPicks(); drawCards(); };
+$('pickInto').onclick = () => toFolder([...picked.values()], null, stopChoosing);
+$('pickOut').onclick = () => { const f = folders.find(f => f.id === folder), n = picked.size; if (f && keepFolders(shelf.takeOut(folders, f.id, [...picked.keys()]))) { stopChoosing(); toast(`${many(n, 'card')} taken out of ${f.name}.`); drawCards(); } }; 
 // Names are looked up letter by letter. A search in Scryfall's way waits for a short pause, so that half-typed words do not count.
 let pause;
 $('find').oninput = () => { clearTimeout(pause); if (isSearch($('find').value)) pause = setTimeout(drawCards, 350); else drawCards(); };
@@ -1277,7 +1369,7 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   document.querySelectorAll('nav button').forEach(o => o.classList.toggle('on', o === b));
   for (const t of ['scan', 'cards', 'boxes']) if ($(t)) $(t).hidden = b.dataset.tab !== t;
   if (b.dataset.tab === 'boxes') return openBoxes();
-  everything ? showEverything(true) : drawCards();
+  stopChoosing(); everything ? showEverything(true, shelfOpen) : drawCards();
 });
 $('filter').onclick = e => { if (!e.target.dataset.f) return; filter = e.target.dataset.f; for (const b of $('filter').children) b.classList.toggle('on', b === e.target); drawCards(); };
 
@@ -1292,5 +1384,5 @@ $('filter').onclick = e => { if (!e.target.dataset.f) return; filter = e.target.
   if (old) offerMove(old);
   // So that a search in the rules text is quick, and works without internet later
   if (!testing) setTimeout(() => { if (navigator.onLine !== false && owned.size) prepare([...owned.keys()].map(id => ({ id }))); }, 2e4);
-  keepFresh(() => !dlg.open && !$('scan').hidden && !cameraOn() && !pagesLeft() && !testing && !$('find').value && document.activeElement?.tagName !== 'INPUT').catch(() => {});
+  keepFresh(() => !dlg.open && !picked && !$('scan').hidden && !cameraOn() && !pagesLeft() && !testing && !$('find').value && document.activeElement?.tagName !== 'INPUT').catch(() => {});
 })();
