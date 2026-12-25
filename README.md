@@ -10,6 +10,8 @@ Take a photo of a page of your Magic: The Gathering binder, and this app knows e
 4. Green pockets are saved. Orange ones need a tap to confirm. Tap any pocket to change its card or its set, to add copies or to mark a foil.
 5. The Cards tab has your collection. Its search box takes names and numbers, and searches written the way Scryfall has them, for the cards you have: `o:"draw a card"`, `t:creature pow>=4`, `c:green mv<=2`, `cad>=5`, with `or`, `-` and brackets. The ? beside it has examples. "Show friends" makes a web page of it with your own photos, "Spreadsheet" a file for Google Sheets or Excel, and "Backup" one file with everything, to keep in Google Drive or to move to another phone.
 
+Every card has a graph of its market price, green when it went up and red when it went down, for a month, three months, a year or all the time since February 2024 (`js/history.js`, `js/graph.js`). The past prices are kept on the `history` branch.
+
 Cards can go into folders, like "To trade" or a deck you are building: right after a picture with the button that appears, from the list with the squares on the cards, which stay selected while you search on, or on a single card. The Folders view in the Cards tab shows them all. Folders are part of the backup (`js/folders.js`).
 
 Selected cards can also be removed, for example because you traded them away. All their copies leave the collection, the folders and the pages. If you scan them again, they come back.

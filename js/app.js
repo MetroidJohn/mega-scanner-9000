@@ -17,6 +17,8 @@ import { keepFresh } from './update.js';
 import { VERSION } from './version.js';
 import { isSearch, byName, look, prepare, EXAMPLES } from './finder.js';
 import * as shelf from './folders.js';
+import * as past from './history.js';
+import { graph } from './graph.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
@@ -600,8 +602,37 @@ function markCheapest(root, foil) {
   all.forEach(e => e.classList.toggle('best', all.length > 1 && cents(e) === min));
 }
 const buyLine = (c, shop) => el('span', { className: 'buy', textContent: `${total(c) ? 'View' : 'Buy'} at ${shop}` });
+// How the market price of a card went, green if it went up in that time and red if it went down (see history.js). All in Canadian dollars at
+// today's rate, so that it shows the card and not the exchange rate.
+const dayName = (d, long) => new Date(d * DAY).toLocaleDateString('en-CA', { timeZone: 'UTC', month: 'short', day: 'numeric', ...(long || d < Date.now() / DAY - 300 ? { year: 'numeric' } : {}) });
+function valueOf(c) {
+  const id = usdOf(c)[2], o = owned.get(c.id), box = el('section', { className: 'store value' });
+  if (!id || !rate) return null;
+  const today = Math.floor(Date.now() / DAY), dollars = cents => money(cad(cents / 100)), note = t => box.replaceChildren(el('h3', { textContent: 'Value' }), el('p', { className: 'note wait', textContent: t }));
+  const draw = (lines, foil) => {
+    const both = lines.every(l => l.length > 1), points = lines[+foil], ranges = past.rangesFor(points), range = ranges.find(r => r.name === read('span')) || ranges.find(r => r.name === '3M') || ranges.at(-1), part = past.within(points, range.days), { part: by, way } = past.change(part);
+    const cents = part.map(p => p[1]), diff = Math.abs(cad(cents.at(-1) / 100) - cad(cents[0] / 100)), share = Math.round(Math.abs(by) * 100), time = range.long ? `in ${range.long}` : `since ${dayName(part[0][0], true)}`;
+    const big = el('b'), more = el('span'), say = p => {
+      big.textContent = p ? money(p[1]) : dollars(cents.at(-1));
+      more.className = p ? '' : way > 0 ? 'up' : way < 0 ? 'down' : ''; more.textContent = p ? p[0] === today ? 'Today' : dayName(p[0], true) : way ? `${way > 0 ? '\u25b2' : '\u25bc'} ${diff >= .005 ? `${money(diff)} (${share || 'under 1'}%)` : `${share || 'Under 1'}%`} ${time}` : `No change ${time}`;
+    };
+    const lineOf = graph(part.map(([d, c]) => [d, c / 100 * rate.cad]), { money, day: d => d === today ? 'Today' : dayName(d), label: `Market price ${time}`, read: say }); if (way) lineOf.classList.add(way > 0 ? 'up' : 'down');
+    box.replaceChildren(el('div', { className: 'head' }, el('h3', { textContent: 'Value' }), ranges.length > 1 || both ? el('div', { className: 'spans', role: 'group', ariaLabel: 'What the graph shows' }, both ? el('button', { textContent: 'Foil', className: `foil${foil ? ' on' : ''}`, ariaPressed: String(foil), onclick: () => draw(lines, !foil) }) : null, ...ranges.map(r => el('button', { textContent: r.name, className: r === range ? 'on' : '', ariaPressed: String(r === range), onclick: () => { save('span', r.name); draw(lines, foil); } }))) : null),
+      el('p', { className: 'now' }, big, more), lineOf,
+      el('p', { className: 'note' }, `Lowest ${dollars(Math.min(...cents))}, highest ${dollars(Math.max(...cents))}. TCGplayer market price of the ${foil ? 'foil' : 'regular card'}, at today\u2019s exchange rate.`));
+    say(null);
+  };
+  note('Getting the past prices\u2026');
+  past.load(id).then(files => {
+    const lines = [0, 1].map(f => { const usd = usdOf(c)[f], l = files ? past.past(files, id, !!f) : []; return l.length || usd != null ? past.upTo(l, today, usd == null ? null : Math.max(1, Math.round(usd * 100))) : []; });
+    // Of the finish you have, or of the one there is
+    const foil = o ? !o.n : lines[0].length < 2;
+    if (lines[+foil].length > 1) draw(lines, foil); else if (lines[+!foil].length > 1) draw(lines, !foil); else note('There are no past prices of this card yet.');
+  }).catch(() => note('The graph could not be loaded. It needs internet the first time.'));
+  return box;
+}
 // What a card has on other sites: its page on Scryfall, with rulings, legality and all other printings, and the shops.
-const elsewhereOn = c => [el('a', { className: 'away', href: webPage(c.set || homeOf(c).code, c), target: '_blank', rel: 'noopener', textContent: 'Open on Scryfall' }), tcgplayer(c), store(c), games401(c)];
+const elsewhereOn = c => [valueOf(c), el('a', { className: 'away', href: webPage(c.set || homeOf(c).code, c), target: '_blank', rel: 'noopener', textContent: 'Open on Scryfall' }), tcgplayer(c), store(c), games401(c)];
 function tcgplayer(c) {
   const [n, f, id] = usdOf(c);
   const both = v => `${rate ? `${money(cad(v))} ` : ''}(US$${v.toFixed(2)})`, low = lowest?.usd[id] || library?.low[id] || [];
