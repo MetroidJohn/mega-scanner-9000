@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, readdirSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { build, cardIn, codeIn, finder, indexNames, learnSets, listsIn, pack, productsIn, restOf, setIn } from '../tools/find_cards.mjs';
+import { build, cardIn, codeIn, finder, indexNames, learnSets, listsIn, pack, productsIn, readShop, restOf, setIn } from '../tools/find_cards.mjs';
 import { bucket, keyOf } from '../js/cardshops.js';
 
 const NAMES = ['Dragonback Lancer', 'Fire // Ice', 'Fire Ambush', 'Creeping Corrosion', 'Two-Headed Giant', 'Shadowspear', 'Voldaren Pariah // Abolisher of Bloodlines', 'Monster Mash-Up', 'Monster Mashup', 'Forest', 'Night',
@@ -128,4 +128,12 @@ test('nothing is written if no shop answers', async () => {
   const last = await run({ 'one.ca': FIRST, 'www.two.ca': [['mtg-shockdominaria', '']] }), out = dir();
   await assert.rejects(build({ out, last, shops: SHOPS, ask: web({}), log: quiet }), /No shop/);
   assert.ok(!existsSync(join(out, 'cards.json')) && !existsSync(join(out, 'names')));
+});
+
+test('a list that is not found for a moment does not cost the shop, nor one of fifty that never comes', async () => {
+  const site = 'https://shop.ca', url = n => `${site}/sitemap_products_${n}.xml?from=${n}&to=${n}`, all = n => Array.from({ length: n }, (_, i) => i + 1), said = [];
+  const web = (n, fails) => { const asked = {}; return async u => { if (u.endsWith('/sitemap.xml')) return all(n).map(i => `<sitemap><loc>${url(i).replace('&', '&amp;')}</loc></sitemap>`).join(''); const i = all(n).find(i => u === url(i)); asked[i] = (asked[i] || 0) + 1; if (asked[i] <= (fails[i] || 0)) throw new Error('404'); return `<url><loc>${site}/products/p-${i}</loc></url>`; }; };
+  const read = (n, fails) => readShop({ name: 'Shop', site }, web(n, fails), m => said.push(m), 1).then(l => l.length);
+  assert.equal(await read(10, { 3: 1, 7: 2 }), 10); assert.equal(said.length, 0); assert.equal(await read(50, { 9: 99 }), 49); assert.match(said[0], /without 1 of 50/);
+  await assert.rejects(read(50, { 9: 99, 10: 99 }), /2 of 50/); await assert.rejects(read(30, Object.fromEntries(all(30).map(i => [i, 99]))), /404/);
 });

@@ -25,9 +25,10 @@ export async function listSets() {
   return data.filter(s => s.card_count && !s.digital).map(s => ({ code: s.code, name: s.name, date: s.released_at || '', count: s.card_count }));
 }
 
-async function fetchCards(code, retries, limit) {
+const fetchCards = (code, retries, limit) => search(`e:${code}`, 'order=set&include_extras=true&include_variations=true', retries, limit);
+async function search(q, how, retries, limit) {
   const cards = [];
-  let url = `${API}/cards/search?q=${encodeURIComponent('e:' + code)}&unique=prints&order=set&include_extras=true&include_variations=true`;
+  let url = `${API}/cards/search?q=${encodeURIComponent(q)}&unique=prints&${how}`;
   while (url) {
     const page = await (await fetchOk(url, retries, limit)).json();
     cards.push(...page.data);
@@ -54,6 +55,14 @@ export async function fetchPrint(src) {
   const bmp = await createImageBitmap(await (await fetchOk(src, 1)).blob()), canvas = Object.assign(document.createElement('canvas'), { width: bmp.width, height: bmp.height }), g = canvas.getContext('2d', { willReadFrequently: true });
   g.drawImage(bmp, 0, 0); bmp.close();
   return fingerprint(g.getImageData(0, 0, canvas.width, canvas.height));
+}
+
+// Names of cards that have these letters in them, the likeliest first. Art cards have the same name on both sides, and are left out.
+export const findNames = async q => (await (await fetchOk(`${API}/cards/autocomplete?q=${encodeURIComponent(q)}`, 1, 8e3)).json()).data.filter(n => { const [a, b] = n.split(' // '); return a !== b; });
+// Every printing of a card on paper, the newest first: { cards, usd }, with the cards as the card library has them (see worker.js).
+export async function printings(name) {
+  const cards = await search(name.includes('"') ? `!'${name}' game:paper` : `!"${name}" game:paper`, 'order=released', 1, 12e3);
+  return { cards: cards.map(c => ({ ...asCard(c), set: c.set, sn: c.set_name, rel: c.released_at })), usd: toPrices(cards) };
 }
 
 // TCGplayer's lowest listings, as { TCGplayer id: [regular, foil] } in US dollars. tools/lowest_prices.py saves

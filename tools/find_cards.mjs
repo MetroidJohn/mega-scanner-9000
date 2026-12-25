@@ -171,10 +171,21 @@ export function pack(cards, last) {
   return files.map(l => `{${l.join(',\n')}}`);
 }
 
-// A shop's products as "handle<tab>title" lines, one text per list
-async function readShop({ site }, ask) {
+// A shop's products as "handle<tab>title" lines, one text per list. Now and then a list is "not found" for a moment, so those that failed are asked for
+// again at the end. If two of a hundred are missing even then, the shop is taken as it is.
+export async function readShop({ name, site }, ask, log = console.error, pause = 2e4) {
   const lists = listsIn(await ask(`${site}/sitemap.xml`), site), out = [];
-  for (const url of lists) out.push(productsIn(await ask(url)).map(p => p.join('\t')).join('\n'));
+  let todo = lists;
+  for (let round = 0; todo.length && round < 4; round++) {
+    if (round) await wait(pause);
+    const failed = [];
+    for (const url of todo) {
+      try { out.push(productsIn(await ask(url)).map(p => p.join('\t')).join('\n')); } catch (e) { failed.push(url); if (failed.length > Math.max(2, lists.length * .1)) throw e; }
+    }
+    todo = failed;
+  }
+  if (todo.length > lists.length * .02) throw new Error(`${todo.length} of ${lists.length} lists did not answer`);
+  if (todo.length) log(`${name}: without ${todo.length} of ${lists.length} lists, which did not answer`);
   return out;
 }
 // From Scryfall: the names of all cards, the sets, and the other names printed on some cards, "Donnie's Bo" on a Shadowspear or "Rick,
@@ -192,7 +203,7 @@ async function readScryfall(ask, log) {
   return { names, sets, special };
 }
 
-export async function build({ out, last, keep, shops = CARD_SHOPS, ask = asker, today = new Date().toISOString().slice(0, 10), log = console.error }) {
+export async function build({ out, last, keep, shops = CARD_SHOPS, ask = asker, pause, today = new Date().toISOString().slice(0, 10), log = console.error }) {
   const json = f => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return null; } };
   const kept = async (name, load) => {
     if (keep && existsSync(`${keep}/${name}`)) return readFileSync(`${keep}/${name}`, 'utf8');
@@ -206,7 +217,7 @@ export async function build({ out, last, keep, shops = CARD_SHOPS, ask = asker, 
     const start = Date.now();
     try {
       let texts; // list by list, or in one piece from DIR
-      const whole = await kept(`${new URL(shop.site).host}.tsv`, async () => { texts = await readShop(shop, ask()); return keep ? texts.join('\n') : ''; });
+      const whole = await kept(`${new URL(shop.site).host}.tsv`, async () => { texts = await readShop(shop, ask(), log, pause); return keep ? texts.join('\n') : ''; });
       found.set(shop.id, texts ?? [whole]);
       if (texts) log(`${shop.name}: ${texts.length} lists read in ${Math.round((Date.now() - start) / 1e3)} s`);
     } catch (e) { log(`${shop.name}: ${e.message}`); }

@@ -1,7 +1,7 @@
 import * as db from './store.js';
 import { settings } from './store.js';
-import { listSets, listCards, downloadSet, fetchPrices, fetchCardPrices, fetchPrint, fetchRate, fetchLowest, fetchBoxes, fetchLists, goodLists, webPage } from './scryfall.js';
-import { lookUp, lookUpBox, lookUpDeck, boxName, searchUrl, slug } from './facetoface.js';
+import { listSets, listCards, findNames, printings, downloadSet, fetchPrices, fetchCardPrices, fetchPrint, fetchRate, fetchLowest, fetchBoxes, fetchLists, goodLists, webPage } from './scryfall.js';
+import { lookUpBox, lookUpDeck, boxName, slug } from './facetoface.js';
 import { collectionSheet } from './xlsx.js';
 import { collectionPage } from './page.js';
 import { saveBackup, readBackup, restore, moved as refit, summary, many, lacking } from './backup.js';
@@ -9,6 +9,7 @@ import { ANY, choosePrints, samePage, likest, seenThrough, setsOn, addCard } fro
 import { librarySize, haveLibrary, fetchLibrary } from './catalog.js';
 import { shows, quality, merge, doubt, missing, front, BASIC } from './pages.js';
 import { relight, poor } from './light.js';
+import { CARD_SHOPS, CARD_LINKS, ask as askShops, compare } from './cardshops.js';
 import { SHOPS, FACE_TO_FACE, LINKS, delivered, readShop, bySet, indexSets, matchShop, deckTitle } from './boxshops.js';
 import { apply, slotCentre, CARD_W, CARD_H } from './recognize.js';
 import { startCamera, cameraOn, setShape, keepZoom, grab, view } from './camera.js';
@@ -821,20 +822,12 @@ function counts(c, again, whole = false) {
     box.replaceChildren(...(foilOnly(c) ? [] : [line('Regular', 'n')]), ...(c.finishes.some(f => f !== 'nonfoil') ? [line('Foil', 'f')] : []),
       ...(o.n && !o.f && c.finishes.includes('foil') ? [el('button', { textContent: 'It is a foil', onclick: async () => { await setCount(c, o.n - 1, 1); draw(); drawCards(); } })] : []), ...(o.n + o.f ? [folderButton(c, again, whole)] : []));
   };
-  const change = async (k, d) => { const o = { n: 0, f: 0, ...owned.get(c.id) }; o[k] += d; await setCount(c, o.n, o.f); draw(); drawCards(); };
+  const change = async (k, d) => { const o = { n: 0, f: 0, ...owned.get(c.id) }; o[k] += d; if (c.sn) await adopt(c); await setCount(c, o.n, o.f); draw(); drawCards(); };
   draw(); return box;
 }
 
-const CONDITIONS = { NM: 'Near mint', PL: 'Played' };
 const link = (href, ...kids) => el('a', { href, target: '_blank', rel: 'noopener', className: 'offer' }, ...kids);
 const section = (...kids) => el('section', { className: 'store' }, ...kids);
-// Prices you can buy at carry their finish and Canadian amount, so the cheapest can be pointed out.
-const buyable = (node, foil, amount) => { if (amount != null) { node.dataset.buy = foil ? 'foil' : 'regular'; node.dataset.cad = amount; } return node; };
-function markCheapest(root, foil) {
-  const all = [...root?.querySelectorAll(`[data-buy="${foil ? 'foil' : 'regular'}"]`) ?? []], cents = e => Math.round(e.dataset.cad * 100);
-  const min = Math.min(...all.map(cents));
-  all.forEach(e => e.classList.toggle('best', all.length > 1 && cents(e) === min));
-}
 const buyLine = (c, shop) => el('span', { className: 'buy', textContent: `${total(c) ? 'View' : 'Buy'} at ${shop}` });
 // How the market price of a card went, green if it went up in that time and red if it went down (see history.js). All in Canadian dollars at
 // today's rate, so that it shows the card and not the exchange rate.
@@ -866,46 +859,59 @@ function valueOf(c) {
   return box;
 }
 // What a card has on other sites: its page on Scryfall, with rulings, legality and all other printings, and the shops.
-const elsewhereOn = c => [valueOf(c), el('a', { className: 'away', href: webPage(c.set || homeOf(c).code, c), target: '_blank', rel: 'noopener', textContent: 'Open on Scryfall' }), tcgplayer(c), store(c), games401(c)];
+const elsewhereOn = c => [valueOf(c), el('a', { className: 'away', href: webPage(c.set || homeOf(c).code, c), target: '_blank', rel: 'noopener', textContent: 'Open on Scryfall' }), shopsFor(c), tcgplayer(c)];
 function tcgplayer(c) {
   const [n, f, id] = usdOf(c);
   const both = v => `${rate ? `${money(cad(v))} ` : ''}(US$${v.toFixed(2)})`, low = lowest?.usd[id] || library?.low[id] || [];
-  const line = (name, foil, market, cheapest) => market == null && cheapest == null ? [] : [el('b', { textContent: name }),
-    ...(cheapest == null ? [] : [buyable(el('span', { className: 'in', textContent: `Lowest ${both(cheapest)}` }), foil, cad(cheapest))]), ...(market == null ? [] : [el('span', { textContent: `Market ${both(market)}` })])];
-  const lines = [...line('Regular', false, n, low[0]), ...line('Foil', true, f, low[1])];
-  return section(el('h3', { textContent: 'TCGplayer' }),
+  const line = (name, market, cheapest) => market == null && cheapest == null ? [] : [el('b', { textContent: name }),
+    ...(cheapest == null ? [] : [el('span', { className: 'in', textContent: `Lowest ${both(cheapest)}` })]), ...(market == null ? [] : [el('span', { textContent: `Market ${both(market)}` })])];
+  const lines = [...line('Regular', n, low[0]), ...line('Foil', f, low[1])];
+  return section(el('h3', { textContent: 'TCGplayer, in the US' }),
     link(id ? `https://www.tcgplayer.com/product/${id}` : `https://www.tcgplayer.com/search/magic/product?q=${encodeURIComponent(c.name)}`, ...(lines.length ? lines : [el('span', { textContent: 'No price' })]), buyLine(c, 'TCGplayer')),
     low.some(v => v != null) ? el('p', { className: 'note', textContent: 'Lowest is roughly the cheapest listing, whatever its condition, before shipping. Updated daily. Not every seller ships to Canada.' }) : null);
 }
-function store(c) {
-  const box = el('section', { className: 'store' }, el('h3', { textContent: 'Face to Face Games' }));
-  const finishes = c.finishes.includes('nonfoil') ? [false] : [];
-  if (c.finishes.some(f => f !== 'nonfoil')) finishes.push(true);
-  for (const foil of finishes) {
-    const name = foil ? 'Foil' : 'Regular', row = el('div', {}, el('p', { className: 'note', textContent: `${name}: checking the store…` }));
-    box.append(row);
-    lookUp(c, homeOf(c).name, foil).then(p => row.replaceChildren(p
-      ? link(p.url, el('b', { textContent: name }), ...p.offers.map(o => buyable(el('span', { className: o.stock ? 'in' : 'out', textContent: `${CONDITIONS[o.condition] || o.condition} ${money(o.price)}, ${o.stock ? 'in stock' : 'sold out'}` }), foil, o.stock ? o.price : null)), p.offers.some(o => o.stock) ? buyLine(c, 'Face to Face') : el('span', { className: 'buy', textContent: 'View at Face to Face' }))
-      : el('p', { className: 'note', textContent: `${name}: no exact match found. Try the search below.` })),
-    () => row.replaceChildren(el('p', { className: 'note', textContent: `${name}: could not reach the store.` })))
-      .then(() => markCheapest(box.parentElement, foil));
-  }
-  box.append(link(searchUrl(c, homeOf(c).name), 'Search the store for this card'));
+// Who in Canada has this very printing, and for how much, the cheapest first (cardshops.js). The shops are asked once this comes into view, and the
+// list is drawn when all have answered, or after four seconds with those that have: otherwise rows would move under a finger.
+function shopsFor(c) {
+  const home = homeOf(c), box = el('section', { className: 'store shops' }), o = owned.get(c.id), both = c.finishes.includes('nonfoil') && c.finishes.some(f => f !== 'nonfoil'), n = CARD_SHOPS.length;
+  let foil = both ? !!o && !o.n : foilOnly(c), answers = null, busy = false, failed = false, open = [];
+  const amount = (x, best) => el('span', { className: 'amount' }, best ? el('em', { textContent: 'cheapest \u2192 ' }) : null, money(x.price)), away = (x, kind, ...kids) => el('a', { href: x.url, target: '_blank', rel: 'noopener', className: `shop${kind}` }, ...kids);
+  const row = (x, best) => {
+    const [first, ...others] = x.grades, said = !first.grade ? '' : others.length ? x.grades.map(g => `${g.grade.toLowerCase()} ${money(g.price)}`).join(', ') : first.grade.toLowerCase();
+    return away(x, best ? ' pick' : '', el('span', {}, el('b', { textContent: x.shop.name }), el('small', { textContent: [x.shop.city, said].filter(Boolean).join(', ') }), el('small', { textContent: x.free ? 'free shipping' : `${x.about ? 'about ' : ''}${money(x.total)} with shipping` })), amount(x, best));
+  };
+  const list = () => {
+    const r = compare(answers, foil), names = l => l.map(x => x.shop.name).join(', '), none = !r.here.length && !r.played.length;
+    return [...r.here.map((x, i) => row(x, !i && !busy)), ...(r.played.length ? [el('p', { className: 'note', textContent: 'Only in a worse condition:' }), ...r.played.map(x => row(x))] : []),
+      none ? el('p', { className: 'note', textContent: busy ? 'Not in stock so far. Still asking\u2026' : `None of the ${n} shops has ${foil && both ? 'the foil' : 'it'} in stock right now.` }) : null,
+      r.quiet.length ? el('p', { className: 'note', textContent: `No answer from ${names(r.quiet)}.` }) : null,
+      r.gone.length || r.none.length ? el('details', {}, el('summary', { textContent: r.gone.length ? `Sold out at ${many(r.gone.length, 'shop')}` : `Not listed at ${many(r.none.length, 'shop')}` }), ...r.gone.map(x => away(x, ' gone', el('span', {}, x.shop.name), el('span', { className: 'amount' }, el('small', { textContent: 'sold out' }), money(x.price)))),
+        r.none.length ? el('p', { className: 'note', textContent: `Not listed at ${names(r.none)}.` }) : null) : null];
+  };
+  const draw = () => {
+    open = [...box.querySelectorAll('details')].map(d => d.open);
+    box.replaceChildren(el('div', { className: 'head' }, el('h3', { textContent: `${total(c) ? 'At' : 'Buy it at'} Canadian shops` }), both ? el('div', { className: 'spans' }, el('button', { textContent: 'Foil', className: `foil${foil ? ' on' : ''}`, ariaPressed: String(foil), onclick: () => { foil = !foil; draw(); } })) : null),
+      ...(failed ? [el('p', { className: 'note' }, 'The shops could not be asked. This needs internet. '), el('button', { textContent: 'Try again', onclick: start })] : !answers ? [el('p', { className: 'note', role: 'status', textContent: `Asking ${n} shops\u2026` })] : list().filter(Boolean)),
+      elsewhereLinks(c), ...(answers ? [el('p', { className: 'note', textContent: 'Live prices, before tax. "Cheapest" counts sending this one card to Ontario, often as a letter without tracking. Where a shop tells that only at checkout, $3.50 for a letter or $15 for a parcel is assumed.' })] : []));
+    box.querySelectorAll('details').forEach((d, i, all) => { d.open = !!open[i - all.length + open.length]; });
+  };
+  const start = async () => {
+    busy = true; failed = false; answers = null; draw(); let some = null;
+    const slow = setTimeout(() => { if (some?.length) { answers = some; draw(); } }, 4e3);
+    try { answers = await askShops({ name: c.name, num: c.num, code: c.set || home.code, set: home.name, main: home.part ? c.main : mainOf(home, c) }, l => { some = [...l]; }); } catch { failed = true; } finally { clearTimeout(slow); busy = false; draw(); }
+  };
+  draw();
+  if (window.IntersectionObserver) { const eye = new IntersectionObserver(([e]) => { if (e.isIntersecting) { eye.disconnect(); start(); } }, { root: dlg, rootMargin: '120px' }); eye.observe(box); } else start();
   return box;
 }
-
-// Links only: 401 Games' terms do not allow automated reading of their site, so nothing is looked up.
-// Their page addresses are name, finish and set code. That is only reliable for the main version of a
-// card, which comes first in the set; other versions and basic lands get a search instead.
-function games401(c) {
-  const site = 'https://store.401games.ca', home = homeOf(c);
-  const main = !home.part && !BASIC.test(c.name) && home.cards.find(o => front(o) === front(c)).id === c.id;
-  const page = foil => link(`${site}/products/${slug(c.name)}${foil ? '-foil' : ''}-${home.code}`, el('b', { textContent: foil ? 'Foil' : 'Regular' }), buyLine(c, '401 Games'));
-  return section(el('h3', { textContent: '401 Games' }),
-    main && c.finishes.includes('nonfoil') ? page(false) : null, main && c.finishes.includes('foil') ? page(true) : null,
-    link(`${site}/search?q=${encodeURIComponent(`${front(c)} ${home.code.toUpperCase()}`)}`, main ? 'Search the store for this card' : buyLine(c, '401 Games')),
-    el('p', { className: 'note', textContent: `${main ? 'If a page is not found, use the search. ' : ''}Prices are on their site and are not counted when picking the cheapest.` }));
+// The other shops that sell single cards, as links only: their terms do not allow automated reading, or their pages do not permit it. A card's page at
+// 401 Games has name, finish and set in its address. That is only reliable for the main version, which comes first in the set.
+function elsewhereLinks(c) {
+  const home = homeOf(c), main = !home.part && !BASIC.test(c.name) && mainOf(home, c), q = encodeURIComponent(front(c)), groups = LINKS.map(([where, l]) => [where, [...l.filter(([shop]) => !NO_SINGLES.has(shop)), ...CARD_LINKS[where] || []].sort(([a], [b]) => a.localeCompare(b))]);
+  const at = (shop, url) => shop === '401 Games' && main ? `https://store.401games.ca/products/${slug(c.name)}${foilOnly(c) ? '-foil' : ''}-${home.code}` : url + q;
+  return el('details', {}, el('summary', { textContent: `Look in ${groups.reduce((t, [, l]) => t + l.length, 0)} more shops` }), ...groups.map(([where, l]) => el('div', { className: 'more' }, el('b', { textContent: where }), ...l.map(([shop, city, url]) => el('a', { href: at(shop, url), target: '_blank', rel: 'noopener', textContent: city ? `${shop}, ${city}` : shop })))));
 }
+const NO_SINGLES = new Set(['Amazon', 'Best Buy']), mainOf = (home, c) => home.cards.find(o => front(o) === front(c))?.id === c.id; // the first of its name in the set
 
 // ---------- box search ----------
 // `boxes`: every set's sealed boxes and Commander decks, refreshed daily. `boxKind`: which of the two is shown.
@@ -940,6 +946,7 @@ function settle() {
 const loadBoxes = () => boxes && Date.now() - boxes.at < DAY ? null : loading ||= Promise.all([fetchBoxes(boxes ? 8e3 : 2e4), fetchLists().then(v => save('lists', lists = v), () => {})])
   .then(([list]) => { save('boxes', boxes = { at: Date.now(), sets: bySet(list) }); boxError = ''; }, e => { boxError = e.message; }).finally(() => { loading = null; });
 async function openBoxes(force) {
+  if (boxKind === 'cards') return drawSingles();
   begin();
   const cutOff = silent.size === SHOPS.length; // no shop answered: that was the phone's connection
   if (force || cutOff) since = Date.now();
@@ -966,12 +973,16 @@ async function readMarket(due) {
 // Point Box Search at the set being scanned. "Star Trek Commander" is a set of its own on Scryfall; here it is a switch.
 function pointBoxes(name) {
   if (!$('boxFind')) return;
-  $('boxFind').value = name.replace(/ Commander$/, '');
+  typedIn.sets = name.replace(/ Commander$/, ''); if (boxKind === 'cards') return;
+  $('boxFind').value = typedIn.sets;
   if (/ Commander$/.test(name)) showKind('decks');
   if (!$('boxes').hidden) openBoxes();
 }
+const typedIn = { sets: '', cards: '' }; // what stands in the search box, for sets and for single cards
 function showKind(kind) {
-  boxKind = kind;
+  const box = $('boxFind'), of = k => k === 'cards' ? 'cards' : 'sets', cards = kind === 'cards';
+  if (of(kind) !== of(boxKind)) { typedIn[of(boxKind)] = box.value; box.value = typedIn[of(kind)]; }
+  boxKind = kind; box.placeholder = cards ? 'Which card?' : 'Which set?'; box.ariaLabel = cards ? 'Search for a card' : 'Search for a set\u2019s boxes'; $('boxAge').parentElement.hidden = cards;
   for (const b of $('boxKind').children) b.classList.toggle('on', b.dataset.k === kind);
 }
 const ago = t => { const m = Math.round((Date.now() - t) / 6e4); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`; };
@@ -1030,7 +1041,32 @@ function whoHas(goods) {
   return el('details', {}, el('summary', { textContent: `What each shop has (${rows.length} shops)` }), el('div', { className: 'more who' }, ...rows.map(([shop, offers, quiet]) =>
     el('a', { href: shop.site, target: '_blank', rel: 'noopener' }, shop.name, el('small', { textContent: busy() && !partial ? 'checking\u2026' : quiet ? 'no answer' : say(offers) })))));
 }
+// ---------- any card, by its name ----------
+// Its printings, the cheapest first by market price. Each opens like a card of yours, with the shops that have it.
+let wanted = { q: '', names: [], name: '', cards: null, more: 24, note: '' };
+async function findSingle(name) {
+  const q = $('boxFind').value.trim(), mine = wanted = { q, names: [], name: name || '', cards: null, more: 24, note: q.length < 2 && !name ? '' : 'Searching\u2026' };
+  drawSingles(); if (!mine.note) return;
+  try {
+    if (!name) { mine.names = await findNames(q); if (wanted !== mine) return; const same = mine.names.find(n => slug(n) === slug(q) || slug(front({ name: n })) === slug(q)); if (same || mine.names.length === 1) mine.name = same || mine.names[0]; }
+    if (!mine.name) mine.note = mine.names.length ? '' : 'No card has that in its name. Try another part of it.';
+    else {
+      const [{ cards, usd }] = await Promise.all([printings(mine.name), rate ? null : freshRate().catch(() => {})]); if (wanted !== mine) return;
+      Object.assign(guestUsd, usd); for (const c of cards) c.main = !cards.some(o => o.set === c.set && parseInt(o.num) < parseInt(c.num)); mine.cards = cards.map(c => ({ c, each: price(c) })).sort((a, b) => (a.each ?? Infinity) - (b.each ?? Infinity)); mine.note = cards.length ? '' : 'There is no printing of it on paper.';
+    }
+  } catch { mine.note = 'No answer. This needs internet. Try again in a moment.'; }
+  if (wanted === mine) drawSingles();
+}
+function drawSingles() {
+  const { names, name, cards, more, note } = wanted, choose = n => { $('boxFind').value = n; findSingle(n); scrollTo(0, 0); };
+  $('boxList').replaceChildren(...(cards?.length ? [el('h2', { textContent: name }), el('p', { className: 'note', textContent: `${many(cards.length, 'printing')}, the cheapest first by market price. Tap one to see which Canadian shops have it.` }),
+    el('div', { className: 'pockets', style: '--cols:3' }, ...cards.slice(0, more).map(({ c, each }) => el('button', { className: 'tile', ariaLabel: `${c.sn} #${c.num}, ${money(each)}`, onclick: () => openCard(c) }, pic(c), el('b', { textContent: money(each) }), el('span', { textContent: c.sn }), el('em', { textContent: `#${c.num}${foilOnly(c) ? ', foil only' : ''}` })))),
+    cards.length > more ? el('button', { className: 'wide', textContent: `Show ${Math.min(24, cards.length - more)} more`, onclick: () => { wanted.more += 24; drawSingles(); } }) : ''] : []),
+    ...(note ? [el('p', { className: 'note', role: 'status', textContent: note })] : !name && !names.length ? [el('p', { className: 'note', textContent: `Type the name of any Magic card. You get all its printings, and for each the live prices of ${CARD_SHOPS.length} Canadian shops.` })] : []),
+    ...(names.length > 1 || (names.length && !name) ? [el('h3', { textContent: name ? 'Other cards' : 'Which one?' }), el('div', { className: 'opts' }, ...names.filter(n => n !== name).map(n => el('button', { className: 'opt', textContent: n, onclick: () => choose(n) })))] : []));
+}
 function drawBoxes() {
+  if (boxKind === 'cards') return;
   showAge();
   if (!boxes) return $('boxList').replaceChildren(el('p', { className: 'note', textContent: loading || !boxError ? 'Loading boxes…' : `${boxError} Then tap Refresh.` }));
   const q = slug($('boxFind').value), what = boxKind === 'decks' ? 'Commander deck' : 'box', hits = boxes.sets.filter(g => g[boxKind]?.length && slug(g.set).includes(q)), one = hits.find(g => slug(g.set) === q) || (hits.length === 1 ? hits[0] : null);
@@ -1671,9 +1707,9 @@ addEventListener('beforeinstallprompt', e => { e.preventDefault(); $('install').
 addEventListener('appinstalled', () => { $('install').hidden = true; });
 if ($('boxes')) { // Missing for a few minutes after an update, if the phone still holds the old page.
   let typing;
-  $('boxFind').oninput = () => { clearTimeout(typing); typing = setTimeout(() => boxes ? drawBoxes() : openBoxes(), 400); };
+  $('boxFind').oninput = () => { clearTimeout(typing); typing = setTimeout(() => boxKind === 'cards' ? findSingle() : boxes ? drawBoxes() : openBoxes(), 400); };
   $('boxRefresh').onclick = () => openBoxes(true);
-  $('boxKind').onclick = e => { if (e.target.dataset.k) { showKind(e.target.dataset.k); drawBoxes(); } };
+  $('boxKind').onclick = e => { if (e.target.dataset.k) { showKind(e.target.dataset.k); openBoxes(); } };
   // A tap that lands just after new prices came in was meant for what was there before.
   $('boxList').addEventListener('click', e => { if (Date.now() - moved < 500) { e.preventDefault(); e.stopPropagation(); } }, true);
   const back = () => { if (!document.hidden && !$('boxes').hidden) openBoxes(); };

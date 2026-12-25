@@ -1,6 +1,7 @@
 // Single cards at Canadian shops, live: who has a card, in which condition, and for how much.
 //
-//   ask(card, onAnswer)  asks the shops for this very printing. card: { name, num, code, set }, code and set as Scryfall has them. Resolves to one
+//   ask(card, onAnswer)  asks the shops for this very printing. card: { name, num, code, set }, code and set as Scryfall has them, and main: false if it is
+//                        a special version of a card that the set also has as an ordinary one, if that is known. Resolves to one
 //                        answer per shop, { shop, listed, failed, offers: [{ foil, grade, price, stock, url }] }. onAnswer(answers so far) after each
 //   compare(answers, foil)  puts them in order for one finish, by the price with shipping: { here, played, gone, none, quiet }
 //   CARD_SHOPS           the shops
@@ -47,14 +48,23 @@ export const bucket = (key, files) => { let h = 0x811c9dc5; for (let i = 0; i < 
 // "9-tarkir-dragonstorm-non-foil" at another, "borderless-tarkir-dragonstorm" at a third. Those that can be the printing, likeliest first:
 // [{ handle, foil, sure }]. foil: true, false, or null if both are on that page. sure: set and number are in the address.
 const plain = n => String(n).toLowerCase().replace(/^0+(?=.)/, ''), whole = s => s.replace(/(\d)-000(?!\d)/g, '$1000'); // "Warhammer 40,000"
-const CODES = { plst: ['list'], nem: ['nms'] }, codesOf = c => [c.code, ...CODES[c.code] || []];
+// What shops go by for a printing: { n: its number, codes: what they call its set, from: the set that a card of The List is from, only: a word that has to
+// be on the page, marked: "192p", which says the same }. On Scryfall, #192p of a set's promos is from a promo pack and #192s from a prerelease, and The List numbers its cards "DIS-171".
+const CODES = { nem: ['nms'] }, PACK = /promo.?pack/i, EARLY = /pre-?release|\bpre-\d/i;
+function wanted({ code, num }) {
+  const list = code === 'plst' && /^(\w+)-(.+)$/.exec(num), promo = /^p(\w{3,4})$/.exec(code)?.[1], kind = promo && /\d([ps])$/.exec(num)?.[1];
+  return { n: plain(slug(list ? list[2] : kind ? num.slice(0, -1) : num)), codes: [code, ...list ? ['list'] : [], ...kind === 'p' ? [`pp${promo}`, promo] : kind === 's' ? ['pre', promo] : [], ...CODES[code] || []],
+    from: list ? list[1].toLowerCase() : null, only: kind === 'p' ? PACK : kind === 's' ? EARLY : null, marked: kind ? plain(num).toLowerCase() : null };
+}
 const words = s => whole(s).split('-').filter(w => w && !/^(the|of|and|in|a)$/.test(w));
 export function pagesFor(card, pages) {
-  const key = keyOf(card.name), back = slug(card.name.split(' // ')[1] || ''), set = slug(card.set), n = plain(slug(card.num)), codes = `(?:${codesOf(card).join('|')})`, code = new RegExp(`(?:^|-)${codes}-0*${n}(?:-|$)`), turned = new RegExp(`(?:^|-)0*${n}-${codes}$`);
+  const key = keyOf(card.name), back = slug(card.name.split(' // ')[1] || ''), set = slug(card.set), want = wanted(card), { n } = want, codes = `(?:${want.codes.filter(c => c !== 'pre').join('|')})`, code = new RegExp(`(?:^|-)${codes}-0*${n}${want.only ? '[ps]?' : ''}(?:-|$)`), turned = new RegExp(`(?:^|-)0*${n}-${codes}$`);
   const rate = page => {
-    let s = page.replace(/^\//, ''), foil = null; if (back && s.startsWith(`${back}-`)) s = s.slice(back.length + 1);
+    let s = page.replace(/^\//, ''), foil = null; if (card.code !== 'plst' && /(^|-)list(-reprints)?$/.test(s)) return { points: 0 }; // The List has cards of all sets
+    if (back && s.startsWith(`${back}-`)) s = s.slice(back.length + 1);
     if (/(^|-)non-foil(-\d)?$/.test(s)) foil = false; else if (/-foil(-\d)?$/.test(s)) foil = true; s = s.replace(/-?(non-)?foil(-\d)?$/, '');
-    if (code.test(s)) return { foil: foil ?? false, points: 100 }; if (turned.test(s)) return { foil, points: 100 };
+    if (code.test(s)) return { foil: foil ?? false, points: 100 }; if (turned.test(s)) return { foil, points: 100 }; 
+    if (s === card.code) return { foil, points: card.main === false ? 0 : 85 }; // "faerie-noble-hml"
     const at = [s, s.replace(/-\d$/, '')].find(v => v.endsWith(set)); let rest, points;
     if (at != null) { rest = at.slice(0, -set.length); points = 60; } else {
       // Not every shop has the set under the same name: "Innistrad: Midnight Hunt Commander" is "Midnight Hunt Commander" on Scryfall
@@ -62,7 +72,7 @@ export function pagesFor(card, pages) {
       if (both < .6) return { points: 0 }; rest = words(s).filter(w => !mine.includes(w)).join('-'); points = 20 * both;
     }
     const number = /(?:^|-)0*(\d+[a-z]?)(?=-|$)/.exec(rest);
-    if (number) { if (plain(number[1]) !== n) return { points: 0 }; points += 30; }
+    if (number) { if (![n, want.marked].includes(plain(number[1]))) return { points: 0 }; points += 30; }
     return { foil, points: points - words(rest).length };
   };
   const all = pages.map(p => ({ handle: p[0] === '/' ? p.slice(1) : `${key}-${p}`, ...rate(p) })).filter(p => p.points > 0);
@@ -70,9 +80,11 @@ export function pagesFor(card, pages) {
 }
 
 // ---------- reading a page ----------
-// What the code of a product says: { code, num, foil, english }, or null. The set is missing at one shop.
+// What the code of a product says: { code, num, foil, english }, or null. The set is missing at one shop. There can be more in `num` than the number:
+// "171/180", "92//92", "DIS-171/180" for The List, "1768-RAINBOW".
 export function readSku(sku) {
   let m;
+  if ((m = /^M-([A-Z0-9]+)-[^-]+-(.+?)-(?:NM|PL|SP|MP|HP)-([A-Z]+)$/.exec(sku))) return { code: m[1], num: m[2], english: true, foil: m[3] !== 'NF' };
   if ((m = /^SIN-MTG-(\w+)-(.+)-([A-Z]{3})-[A-Z]+-([A-Z]+)$/.exec(sku))) return { code: m[1], num: m[2], english: m[3] === 'ENG', foil: m[4] !== 'NF' };
   if ((m = /^MTG-(\w+)-(.+?)(-F)?-[A-Z0-9]{10}-\d$/.exec(sku))) return { code: m[1], num: m[2], foil: !!m[3], english: true };
   if ((m = /^M-\w+-\w+-(.+?)-(NF|[A-Z]{2})-([A-Z]{2})-[A-Z]{2}$/.exec(sku))) return { code: null, num: m[1], foil: m[2] !== 'NF', english: m[3] === 'EN' };
@@ -83,8 +95,14 @@ const GRADES = [[/near ?mint|\bnm\b/i, 'Near mint'], [/light|slight|\blp\b|\bsp\
 const FOREIGN = /french|fran[cç]ais|japan|german|allemand|italian|spanish|portug|russian|chinese|korean/i;
 // The offers on a product page for this printing, or null if it is another one
 export function readProduct(p, card, page) {
-  const all = p.variants.map(v => ({ v, code: readSku(v.sku) })), known = all.filter(x => x.code), n = plain(card.num);
-  const right = ({ code, num }) => plain(num.split('/')[0]) === n && (code == null ? page.sure || pagesFor(card, [`/${page.handle}`]).length > 0 : codesOf(card).includes(code.toLowerCase()));
+  const all = p.variants.map(v => ({ v, code: readSku(v.sku) })), known = all.filter(x => x.code), want = wanted(card), about = `${p.title} ${page.handle} ${p.variants[0]?.sku}`;
+  // Promos are kept apart from the ordinary cards with the same number
+  if (want.only ? !want.only.test(about) && !new RegExp(`\\b0*${want.marked}\\b`, 'i').test(about) && !(want.only === PACK && known.some(x => x.code.code?.toLowerCase().startsWith('pp'))) : !/promo/i.test(card.set) && (PACK.test(about) || EARLY.test(about))) return null;
+  const right = ({ code, num }) => {
+    const m = /^(?:([A-Z][A-Z0-9]{1,4}|\d[A-Z][A-Z0-9])-)?0*(\d+[a-z]?)(?![a-z0-9])/i.exec(num), k = code?.toLowerCase(); if (!m) return !!want.from && k === 'list' && num.toLowerCase().startsWith(`${want.from}-`); // "LIST-MIR-CERULEAN-WYVERN"
+    if ((want.only ? m[2].replace(/[ps]$/i, '') : m[2].toLowerCase()) !== want.n || (want.from && m[1] && m[1].toLowerCase() !== want.from)) return false;
+    return code == null ? page.sure || pagesFor(card, [`/${page.handle}`]).length > 0 : want.codes.includes(k) || (card.code === 'spg' && /^s\w{3}$/.test(k)); // special guests go by the set they came with
+  };
   if (known.length ? !known.some(x => right(x.code)) : !page.sure) return null;
   return all.filter(x => (!x.code || (right(x.code) && x.code.english)) && !FOREIGN.test(x.v.title)).map(({ v, code }) => ({
     foil: code?.foil ?? page.foil ?? (/foil/i.test(v.title) && !/non[- ]?foil/i.test(v.title)), grade: GRADES.find(([r]) => r.test(v.title))?.[1] || '', price: v.price / 100, stock: !!v.available }));

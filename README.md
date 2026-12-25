@@ -22,6 +22,8 @@ Selected cards can also be removed, for example because you traded them away. Al
 
 If your binder is sorted by number, you can also open its set. Then the app shows which cards are missing, and where to get them.
 
+Open any card, and below its graph you see which of nine Canadian shops have that very printing in stock, live, the cheapest with shipping to Ontario first. The tab Shop Search does the same for any card by its name, and finds the cheapest booster boxes and Commander decks.
+
 Hold the phone flat above the page. Tilt it slightly if there is glare, and turn on the flashlight if the phone's shadow falls on the page. For "Auto", 25 to 40 cm above the cards is best, not tilted by more than about 30 degrees. Cards that are half covered or cut off by the edge of the screen are captured as soon as they lie free.
 
 ## Good to know
@@ -44,7 +46,7 @@ Hold the phone flat above the page. Tilt it slightly if there is glare, and turn
 
 ## How the auto scanner works
 
-1. `js/auto.js` hands one picture of the camera after the other to a worker, `js/autoworker.js`. There `js/spot.js` finds all cards in it at once, whichever way they lie, with a small net trained on drawn tables, and `js/outline.js` lays an exact outline around each, with a second small net for the corners (`js/corners.js`). That takes a moment, so `js/drift.js` watches how the picture moves meanwhile, and the outlines stay on the cards.
+1. `js/auto.js` hands one picture of the camera after the other to a worker, `js/autoworker.js`. There `js/spot.js` finds all cards in it at once, whichever way they lie, with a small net trained on drawn tables, and `js/outline.js` lays an exact outline around each, with a second small net for the corners (`js/corners.js`). That takes a moment, so `js/drift.js` watches how the picture moves meanwhile, and the outlines stay on the cards. Both nets lie in `js/spot.bin`. How they were trained, on drawn tables with real card pictures, is in `tools/nets/`, as it was used on 2026-12-25: `gen2.mjs` and `genc.mjs` draw the examples, `train.py` and `trainc.py` learn from them, `pack2.py` packs the result.
 2. `js/table.js` remembers where every card lies on the table, in mm, reckoned from the cards around it (`js/view.js` works out where the camera is). So a card stays the same card while the phone shakes, turns or moves away and comes back, and counts once. When a card counts again is written at the top of that file, and tested in `test/table.test.mjs`.
 3. `js/cutout.js` straightens a card, and `js/onecard.js` looks it up among all 66,000 pictures, in a few thousandths of a second with a little WebAssembly (`js/kernel.js`, made from `tools/kernel.c`). What is not certain is read again from the next pictures instead of guessed.
 4. `js/autoview.js` draws the outlines and the row of captured cards, and `capture` in `js/app.js` puts them onto a page of their own kind (`auto`), with the photo of each card.
@@ -66,8 +68,11 @@ The Actions of this repository prepare what the app reads, each in a branch of i
 - `library`: a small fingerprint of every paper card there is, about 12 MB in all. `tools/library.py` adds new cards once a week, from Scryfall's list and small pictures.
 - `prices`: the lowest TCGplayer listing of each card and the usual price of every sealed box, once a day, by `tools/lowest_prices.py`.
 - `lists`: which product lists of each shop hold its Magic boxes and decks, once a day, by `tools/find_lists.mjs`.
+- `cards`: which product page each shop has for each Magic card, once a week, by `tools/find_cards.mjs`, from the lists of pages that the shops publish for search engines.
 
-Box Search finds the cheapest sealed box or Commander deck of a set, delivered to Ontario. It reads the 18 shops that publish their lists for other pages and whose terms allow it, and has links to 48 more (`js/boxshops.js`). Prices are a guide.
+Shop Search finds the cheapest sealed box or Commander deck of a set, delivered to Ontario. It reads the 18 shops that publish their lists for other pages and whose terms allow it, and has links to 48 more (`js/boxshops.js`). Prices are a guide.
+
+A single card is looked up at the shop itself when you open it: with the `cards` branch the app knows the pages that can be this printing, and the code on the product, which has the set and the number, says whether it is (`js/cardshops.js`). Shipping costs are from the shops' own pages, December 2026.
 
 MetroidJohn Mega Scanner is unofficial Fan Content permitted under the [Fan Content Policy](https://company.wizards.com/en/legal/fancontentpolicy). Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC. It is not affiliated with Scryfall or any store either.
 

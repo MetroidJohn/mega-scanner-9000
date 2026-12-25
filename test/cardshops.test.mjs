@@ -23,11 +23,22 @@ test('where the address has no number, the likeliest comes first, and the page i
   assert.deepEqual(pages(card('Resurrection Orb', '165', '40k', 'Warhammer 40,000 Commander'), 'universes-beyond-warhammer-40-000'), ['resurrection-orb-universes-beyond-warhammer-40-000']);
   assert.deepEqual(pages(card('Leonardo, Leader in Blue', '196', 'tmt', 'Teenage Mutant Ninja Turtles'), 'tmt-196-teenage-mutant-ninja-turtles-foil-1'), ['leonardo-leader-in-blue-tmt-196-teenage-mutant-ninja-turtles-foil-1 (foil)!']);
 });
+test('The List, promos, special guests, and pages with nothing but the code of the set', () => {
+  const fits = (c, page, title, sku) => { const [p] = pagesFor(c, [page]); return !!p && !!readProduct({ title, variants: [{ title: 'Near Mint', price: 100, available: true, sku }] }, c, p); };
+  const list = card('Blood Crypt', 'DIS-171', 'plst', 'The List'), own = card('Blood Crypt', '171', 'dis', 'Dissension'); assert.ok(fits(list, 'the-list', 'Blood Crypt [The List]', 'LIST-DIS-171/180-EN-NF-1')); assert.ok(!fits(own, 'the-list', 'Blood Crypt [The List]', 'LIST-DIS-171/180-EN-NF-1')); assert.ok(!fits({ ...list, num: 'RTR-171' }, 'the-list', 'Blood Crypt [The List]', 'LIST-DIS-171/180-EN-NF-1'));
+  assert.ok(fits(list, 'list-171-the-list-reprints', 'Blood Crypt (LIST-171) [The List Reprints]', 'MTG-LIST-171-1GJPAQXRVP-1'));
+  const [plain, pack, early] = [['192', 'blb', 'Bloomburrow'], ['192p', 'pblb', 'Bloomburrow Promos'], ['192s', 'pblb', 'Bloomburrow Promos']].map(l => card('Season of Gathering', ...l)), who = (...l) => [plain, pack, early].map(c => +fits(c, ...l)).join('');
+  assert.equal(who('blb-192-bloomburrow', 'Season of Gathering (BLB-192) [Bloomburrow]', 'MTG-BLB-192-AAAAAAAAAA-1'), '100'); assert.equal(who('ppblb-192-promo-pack-bloomburrow-promos', 'Season of Gathering (PPBLB-192) [Promo Pack: Bloomburrow Promos]', 'MTG-PPBLB-192-AAAAAAAAAA-1'), '010');
+  assert.equal(who('pre-192-bloomburrow-promos-foil', 'Season of Gathering (PRE-192) [Bloomburrow Promos] Foil', 'MTG-PRE-192-F-AAAAAAAAAA-1'), '001'); assert.equal(who('promo-pack-bloomburrow-promos', 'Season of Gathering (Promo Pack) [Bloomburrow Promos]', 'BLB-192-PROMO-EN-NF-1'), '010'); assert.equal(who('192p-bloomburrow-promos', 'Season of Gathering (192) [Bloomburrow Promos]', 'M-BP-SOG-192P-NF-EN-NM'), '010');
+  assert.ok(fits(card('Misty Rainforest', '111', 'spg', 'Special Guests'), 'borderless-tarkir-dragonstorm-special-guests', 'Misty Rainforest (Borderless) [Tarkir: Dragonstorm Special Guests]', 'STDM-111-EN-NF-1'));
+  assert.ok(fits(card('Mana Geyser', '1821', 'sld', 'Secret Lair Drop'), 'rainbow-foil-secret-lair-drop-series', 'Mana Geyser (Rainbow Foil) [Secret Lair Drop Series]', 'SLD-1821-RAINBOW-EN-FO-1'));
+  const noble = card('Faerie Noble', '86', 'hml', 'Homelands'); assert.ok(fits(noble, 'hml', 'Faerie Noble (HML)', '123')); assert.ok(!fits({ ...noble, main: false }, 'hml', 'Faerie Noble (HML)', '123'));
+});
 test('what the code of a product says', () => {
   const is = (sku, code, num, foil, english = true) => assert.deepEqual(readSku(sku), { code, num, foil, english }, sku);
   is('TDM-355-EN-NF-1', 'TDM', '355', false); is('TDM-355-EN-FO-2', 'TDM', '355', true); is('TDM-355-FR-NF-1', 'TDM', '355', false, false); is('MOM-92//92-EN-NF-1', 'MOM', '92//92', false);
   is('MTG-TDM-292-F-E0JAYPNVP1-1', 'TDM', '292', true); is('MTG-TDM-009-N9DAOYGUAY-3', 'TDM', '009', false); is('MTG-LIST-32/169-VU66WUXXW6-1', 'LIST', '32/169', false);
-  is('M-TD-DA-355-HF-EN-NM', null, '355', true); is('M-TD-DA-355-NF-EN-NM', null, '355', false); is('SIN-MTG-TDM-9-ENG-NM-NF', 'TDM', '9', false);
+  is('M-EMN-Borrowed_G-14-NM-NF', 'EMN', '14', false); is('M-TD-DA-355-HF-EN-NM', null, '355', true); is('M-TD-DA-355-NF-EN-NM', null, '355', false); is('SIN-MTG-TDM-9-ENG-NM-NF', 'TDM', '9', false);
   for (const odd of ['4656383', '', null, undefined, 'Centaur']) assert.equal(readSku(odd), null);
 });
 const product = (...variants) => ({ title: 'x', variants: variants.map(([title, price, available, sku]) => ({ title, price, available, sku })) }), page = { handle: 'dragonback-assault-tarkir-dragonstorm', foil: null, sure: false };
