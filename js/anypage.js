@@ -47,13 +47,15 @@ export function findSmall({ data: d, width: w, height: h }, kinds) {
 // Returns { map, slots }: a map from page mm to photo pixels, and an entry per pocket as searchPage of search.js gives them.
 export function readPage(img, kinds, grid, lib) {
   if (grid[0] * grid[1] === 1) return readSingle(img, kinds, lib);
-  const page = firstLook(img, findPockets(img, kinds, grid), grid, lib);
+  const upright = findPockets(img, kinds, grid); let page = firstLook(img, upright, grid, lib);
   // Hardly any card known: perhaps the photo is on its side, or upside down.
   if (sure(page.slots) < 2) for (const quarters of [3, 1, 2]) {
-    const other = turned(img, quarters), found = findPockets(other, kinds, grid);
+    const other = turned(img, quarters); let found = findPockets(other, kinds, grid);
+    if (quarters === 2 && upright.score > found.score) found = overhead(upright, img); // the outlines of cards are the same upside down
     if (found.score < .5) continue; // no cards to be seen that way either
     const { map, starts, slots } = firstLook(other, found, grid, lib);
-    if (sure(slots) >= 2) return closerLook(img, { map: unturned(map, quarters, img), starts, slots }, grid, lib);
+    if (sure(slots) > sure(page.slots)) page = { map: unturned(map, quarters, img), starts, slots };
+    if (sure(slots) >= 2) break;
   }
   return closerLook(img, page, grid, lib);
 }
@@ -84,6 +86,12 @@ export function unturned(m, quarters, { width: w, height: h }) {
   return [...quarters === 1 ? [...y, ...flip(x, h)] : quarters === 2 ? [...flip(x, w), ...flip(y, h)] : [...flip(y, w), ...x], ...z];
 }
 
+// What findPockets says of a page, for the same page and photo turned upside down.
+function overhead(found, img) {
+  const m = found.map, page = [0, 3, 6].flatMap(i => [-m[i], -m[i + 1], m[i] * R.PAGE_W + m[i + 1] * R.PAGE_H + m[i + 2]]);
+  return { ...found, other: null, map: unturned(page, 2, img), pockets: found.pockets.map(({ dx, dy, ...x }) => ({ ...x, dx: -dx, dy: -dy })).reverse() };
+}
+
 function firstLook(img, found, grid, lib) {
   const page = { map: found.map, starts: found.pockets, slots: searchPage(img, found.map, grid, lib, undefined, found.pockets) };
   // The page may lie the other way that findPockets thought possible.
@@ -107,7 +115,7 @@ function further(img, page, grid, lib) {
     const out = there.length ? searchPage(img, map, grid, lib, there, all.map(() => ({ ...lay.card, rough: true }))) : [];
     if (!out.some(x => x?.status === 'sure' && x.margin > CLEAR)) continue;
     // Every pocket is now called by the number of the one i across and j down from it
-    return { map, starts: [], slots: all.map(s => { const old = s + i + j * cols, x = fresh.includes(s) ? out[s] : page.slots[old]; return !x ? { status: 'empty', look: null, score: 0, margin: 0, pose: { dx: 0, dy: 0, k: 1 }, contrast: 0, candidates: [] } : fresh.includes(s) ? x : { ...x, pose: moved(old, x.pose, page.map, map, s) }; }) };
+    return { map, starts: [], slots: all.map(s => { const old = s + i + j * cols, x = fresh.includes(s) ? out[s] : page.slots[old]; return !x ? { status: 'empty', look: null, score: 0, margin: 0, pose: { dx: 0, dy: 0, k: 1 }, contrast: 0, clear: 0, candidates: [] } : fresh.includes(s) ? x : { ...x, pose: moved(old, x.pose, page.map, map, s) }; }) };
   }
   return page;
 }

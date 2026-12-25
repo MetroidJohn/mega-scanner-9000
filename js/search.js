@@ -131,13 +131,13 @@ function votes(a, lib, out) {
 const tally = (v, close, look) => { let t = 0; for (let q = 0, o = look * PIECES; q < PIECES; q++, o++) t += v[q * 256 + close[o]]; return t; };
 
 
-// How well one look fits, and which of its pieces do.
-function agreement(a, lib, look, r) {
-  const { typical, kind, worth, K, photoSteps, close, contexts: C } = lib;
+// How well one look fits, and which of its pieces do. copy: what each piece of it looks like on another card of this very photo, if known.
+function agreement(a, lib, look, r, copy) {
+  const { typical, kind, worth, K, photoSteps, close, contexts: C } = lib, like = copy || typical;
   let t = 0;
   for (let q = 0, o = look * PIECES; q < PIECES; q++, o++) {
-    const c = close[o]; let v = 0, z = 0;
-    for (let k = 0; k < K; k++) v += a.u[q * K + k] * typical[c * K + k];
+    const c = close[o], n = (copy ? q : c) * K; let v = 0, z = 0;
+    for (let k = 0; k < K; k++) v += a.u[q * K + k] * like[n + k];
     while (z < C - 1 && a.strong[q] >= photoSteps[z]) z++;
     let b = (v + 1) * 20 | 0; if (b < 0) b = 0; else if (b > 39) b = 39;
     t += worth[(z * C + kind[c]) * 40 + b]; r[q] = v;
@@ -303,18 +303,21 @@ function verdict(found, lib) {
 function entry({ look, points, lead, p, found }, P, lib) {
   const margin = lead / RANGE, score = share(points), status = margin >= .15 || (margin >= .1 && score >= .6) ? 'sure' : score < LIMITS.empty ? 'empty' : 'check', arts = new Set(), first = [], more = [];
   for (const f of found) { const a = lib.art[f.look]; (arts.has(a) ? more : first).push({ look: f.look, score: share(f.score) }); arts.add(a); }
-  return { status, look: status === 'empty' ? null : look, score: share(points), margin: lead / RANGE, pose: { dx: p.x, dy: p.y, k: p.k, t: p.t, e: p.e, s: p.s }, contrast: contrast(P, p, lib, look), candidates: first.concat(more).slice(0, 6) };
+  return { status, look: status === 'empty' ? null : look, score: share(points), margin: lead / RANGE, pose: { dx: p.x, dy: p.y, k: p.k, t: p.t, e: p.e, s: p.s }, ...strength(P, p, lib, look), candidates: first.concat(more).slice(0, 6) };
 }
-// How strongly the photo shows the patterns of this look, next to how strongly its print does.
-function contrast(P, p, lib, look) {
-  const { bare } = look48(P, p, lib, lib.spare[0]), { typical, K, close } = lib;
-  let t = 0;
+// How strongly the photo shows the patterns of this look, next to how strongly its print does. contrast: in shares of the light around,
+// which shade leaves as they are. clear: as light, next to that of the darkest spots. Seen through an empty pocket, a card has not only
+// weaker patterns, but the plastic also lifts its darkest spots. Between copies of one card in the same light that tells which are behind.
+function strength(P, p, lib, look) {
+  const { bare } = look48(P, p, lib, lib.spare[0]), { typical, K, close } = lib, light = sample(P, p, GX, GY, false, cells48), dark = light.slice().sort()[light.length * .05 | 0];
+  let contrast = 0, clear = 0;
   for (let q = 0; q < PIECES; q++) {
-    const c = close[look * PIECES + q] * K;
-    let a = 0, l = 0; for (let k = 0; k < K; k++) { a += bare[q * K + k] * typical[c + k]; l += typical[c + k] ** 2; }
-    t += a / Math.sqrt(l || 1);
+    const c = close[look * PIECES + q] * K, own = (q / PX | 0) * 4 * GX + q % PX * 4;
+    let a = 0, l = 0, m = 0; for (let k = 0; k < K; k++) { a += bare[q * K + k] * typical[c + k]; l += typical[c + k] ** 2; }
+    for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) m += light[own + j * GX + i] / 16;
+    a /= Math.sqrt(l || 1); contrast += a; clear += a * (m + OFF);
   }
-  return Math.max(0, t / PIECES / (lib.strong[look] / 8));
+  const f = 8 / lib.strong[look] / PIECES; return { contrast: Math.max(0, contrast * f), clear: Math.max(0, clear * f / (dark + 1)) };
 }
 
 // ---------- the library ----------

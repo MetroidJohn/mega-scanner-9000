@@ -3,6 +3,7 @@
 // Two small nets, trained on simulated pages with cards of all kinds, know what a Magic card looks like. The first is run over the
 // whole photo and says where a card might be. The second looks at one card-sized window and says how sure it is that a card is there
 // and how far off its four corners are, so a window can be moved onto the card. Cards that lie a pocket apart then give the page.
+// Cards so dark that the first net misses them are found by their outline instead: they stand out from the plastic around them.
 // Units and maps are those of recognize.js: page mm, and a homography H from page mm to photo pixels.
 import * as R from './recognize.js';
 
@@ -163,6 +164,60 @@ function settle(S, net, G) {
   return p < .3 ? null : { p, G, c: apply(G, 0, 0), w: dist(apply(G, CARD_W / 2, 0), apply(G, -CARD_W / 2, 0)) };
 }
 
+// ---------- cards by their outline ----------
+// The first net goes by what is on a card, and on a very dark one that is next to nothing. But such a card is a dark patch with four
+// straight sides on brighter plastic. So the photo is cut at one brightness after the other, and every patch of that shape gets looked at.
+const CUTS = 26, FILLED = .4, SQUARE = .9, ROUND = 1.022; // a patch fills so much of its outline, and its four corners span so much of that; round corners make it seem smaller
+const RIM = .12, EDGED = .75, WHOLE = .93;            // so much brighter it is around a card, for how much of its rim at least, and for how much if no glare lies over it
+const cross = ([a, b], [c, d], [e, f]) => (c - a) * (f - b) - (d - b) * (e - a);
+function outlines(S, net) {
+  const { P, w, h, k } = S.levels[0], n = w * h, L = Float32Array.from({ length: n }, (_, i) => P[3 * i]), sorted = L.slice().sort(), lo = sorted[n * .01 | 0], hi = sorted[n * .99 | 0], long = Math.max(w, h), found = [];
+  const seen = new Uint8Array(n), open = new Int32Array(n), left = new Int32Array(h), right = new Int32Array(h);
+  for (let cut = 1; cut < CUTS; cut++) {
+    const t = lo + (hi - lo) * cut / CUTS; seen.fill(0);
+    const add = p => { if (!seen[p] && L[p] < t) { seen[p] = 1; open[many++] = p; } }; let many = 0;
+    for (let s = 0; s < n; s++) {
+      if (seen[s] || L[s] >= t) continue;
+      let size = 0, x0 = w, x1 = 0, y0 = h, y1 = -1; add(s);
+      while (many) {
+        const p = open[--many], x = p % w, y = (p - x) / w; size++;
+        if (y < y0 || y > y1) { left[y] = right[y] = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } else if (x < left[y]) left[y] = x; else if (x > right[y]) right[y] = x;
+        if (x < x0) x0 = x; if (x > x1) x1 = x;
+        if (x) add(p - 1); if (x < w - 1) add(p + 1); if (y) add(p - w); if (y < h - 1) add(p + w);
+      }
+      const small = Math.min(x1 - x0, y1 - y0), large = Math.max(x1 - x0, y1 - y0); if (small < .05 * long || large < .09 * long || large > .45 * long) continue;
+      // The outline without its dents, which are glare: down on the right and up on the left
+      const bow = l => l.reduce((o, p) => { while (o.length > 1 && cross(o[o.length - 2], o[o.length - 1], p) <= 0) o.pop(); o.push(p); return o; }, []), rows = [...Array(y1 - y0 + 1).keys()].map(y => y + y0);
+      const hull = [...bow(rows.flatMap(y => [[right[y] + 1, y], [right[y] + 1, y + 1]])), ...bow(rows.reverse().flatMap(y => [[left[y], y + 1], [left[y], y]]))], area = q => q.reduce((t, a, i) => t + cross([0, 0], a, q[(i + 1) % q.length]), 0) / 2, whole = area(hull);
+      if (size < FILLED * whole) continue;
+      const q = widest(hull); if (!q || area(q) < SQUARE * whole) continue;
+      const G = fit(BOX, q.map(p => p.map(v => v * k)), [1, 1, 1, 1], [1e-9, 1e-9]); if (!G) continue;
+      const card = mul(G, [ROUND, 0, 0, 0, ROUND, 0, 0, 0, 1]), rim = rimmed(L, w, h, k, card); if (rim < EDGED) continue;
+      found.push({ G: card, rim, c: apply(card, 0, 0), w: dist(apply(card, CARD_W / 2, 0), apply(card, -CARD_W / 2, 0)) });
+    }
+  }
+  const keep = [];
+  for (const f of found.sort((a, b) => b.rim - a.rim)) if (keep.every(o => dist(o.c, f.c) > .4 * o.w)) { const { p } = aim(S, net, f.G); if (p > .5) keep.push({ ...f, p }); }
+  return keep;
+}
+// The largest quad with its corners on an outline, from the corner nearest the top left on.
+function widest(o) {
+  let best = 0, q = null; const n = o.length;
+  const far = (i, j) => { let v = 0, at = i; for (let m = i + 1; m < j; m++) { const c = -cross(o[i], o[j % n], o[m % n]); if (c > v) { v = c; at = m; } } return [v, at % n]; };
+  for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) { const [a, A] = far(i, j), [b, B] = far(j, i + n); if (a + b > best) { best = a + b; q = [i, A, j, B]; } }
+  if (!q) return null; const c = q.map(i => o[i]), first = c.reduce((b, p, i) => p[0] + p[1] < c[b][0] + c[b][1] ? i : b, 0);
+  return c.map((_, i) => c[(first + i) % 4]);
+}
+// For how much of a card's outline it is brighter just outside than just inside.
+function rimmed(L, w, h, k, G) {
+  const out = 2.2, at = (x, y) => { const [u, v] = apply(G, x, y), a = u / k | 0, b = v / k | 0; return u > 0 && v > 0 && a < w && b < h ? L[b * w + a] : NaN; }; let hit = 0, n = 0;
+  for (let i = -.42; i < .43; i += .04) for (const z of [-1, 1]) {
+    const x = i * CARD_W, y = i * CARD_H, X = z * CARD_W / 2, Y = z * CARD_H / 2; n += 2;
+    hit += (at(X + z * out, y) - at(X - z * out, y) > RIM) + (at(x, Y + z * out) - at(x, Y - z * out) > RIM);
+  }
+  return hit / n;
+}
+
 // ---------- the grid ----------
 // The map that puts cards at their places (i, j) on a grid. Centres are known best; corners only help while there are few cards.
 function fitCards(cards) {
@@ -227,14 +282,16 @@ function layPage({ H, group }) {
 
 // Look at every pocket where the map says it is, and move the map to where the cards really are. A card that sticks out of its
 // pocket counts less; a pocket with nothing to see only holds the map where it was. A look catches a card up to about 1 cm away, so at
-// first, while the map may be bent, a pocket that seems empty is also looked at a little to each side.
+// first, while the map may be bent, a pocket that seems empty is also looked at a little to each side. Where a card's outline is known,
+// that is where the card is.
 const AROUND = [[0, 0], [-12, 0], [12, 0], [0, -14], [0, 14], [-12, -14], [12, -14], [-12, 14], [12, 14]];
-function refine(S, net, H) {
+function refine(S, net, H, known = []) {
   const all = [...Array(R.POCKETS).keys()], k = SIZE; let seen;
   for (let round = 0; ; round++) {
+    const back = inv(H), lies = known.map(o => ({ p: o.p, m: apply(back, ...o.c), q: BOX.map(c => apply(back, ...apply(o.G, ...c))) }));
     seen = all.map(s => {
-      const [cx, cy] = R.slotCentre(s); let best = { p: -1 };
-      for (const [dx, dy] of round < 2 ? AROUND : AROUND.slice(0, 1)) { const a = aim(S, net, mul(H, move(cx + dx, cy + dy, k))); if (a.p > best.p) best = { p: a.p, q: a.q.map(([x, y]) => [cx + dx + x * k, cy + dy + y * k]) }; if (best.p > .5) break; }
+      const [cx, cy] = R.slotCentre(s), here = lies.find(o => dist(o.m, [cx, cy]) < 14); let best = here || { p: -1 };
+      if (!here) for (const [dx, dy] of round < 2 ? AROUND : AROUND.slice(0, 1)) { const a = aim(S, net, mul(H, move(cx + dx, cy + dy, k))); if (a.p > best.p) best = { p: a.p, q: a.q.map(([x, y]) => [cx + dx + x * k, cy + dy + y * k]) }; if (best.p > .5) break; }
       const { p, q } = best, m = [0, 1].map(d => (q[0][d] + q[1][d] + q[2][d] + q[3][d]) / 4); return { p, q, m, off: dist(m, [cx, cy]) };
     });
     if (round === 3) break;
@@ -253,7 +310,7 @@ function refine(S, net, H) {
 }
 
 // ---------- the answer ----------
-export const SURE = { share: .5, lead: .9 };            // pockets with a card in sight, and how many cards the best placement must be ahead
+export const SURE = { share: .5, lead: .9, seen: .7 };  // pockets with a card in sight, and how many cards the best placement must be ahead. With less than `seen`, cards are also looked for by their outline
 // img: { data: RGBA, width, height }, 1280 pixels on the longest side. kinds: readKinds(the bytes of pockets.bin). grid: [pockets across, pockets down].
 // map: page mm to photo pixels. score: share of the pockets with a card in sight, 0 to 1. sure: false when too little was seen or when
 // another placement, a row or column further, is nearly as good; that one is then in `other`.
@@ -266,7 +323,18 @@ export function findPockets(img, kinds, grid = [3, 3]) {
   // A page has all its pockets in the photo, but for 1 cm at the edge. Between equals, the one with its empty pockets last is likelier.
   const cut = (H, s) => { const [cx, cy] = R.slotCentre(s); return BOX.some(([x, y]) => { const [u, v] = apply(H, cx + .7 * x, cy + .78 * y); return !(u > 0 && v > 0 && u < img.width && v < img.height); }); };
   const rank = ({ H, seen, total }) => seen.reduce((t, { p }, s) => t - (cut(H, s) ? .5 : 0) + (1 - p) * s / n / n, total);
-  const tries = lattices(cards).slice(0, 2).flatMap(l => layPage(l).slice(0, 4)).sort((a, b) => b.total - a.total).slice(0, 5).map(t => refine(S, kinds.aim, t.H)).map(t => ({ ...t, rank: rank(t) })).sort((a, b) => b.rank - a.rank);
+  const lay = (cards, known) => lattices(cards).slice(0, 2).flatMap(l => layPage(l).slice(0, 4)).sort((a, b) => b.total - a.total).slice(0, 5).map(t => refine(S, kinds.aim, t.H, known)).map(t => ({ ...t, rank: rank(t) }));
+  const top = l => Math.max(-1, ...l.map(t => t.rank)), enough = () => tries.some(t => t.total >= SURE.seen * n); let tries = lay(cards);
+  if (!enough()) {
+    // An outline that is whole says exactly where its card is. One with glare over a side is at first only a place for the net to begin.
+    const found = outlines(S, kinds.aim);
+    for (const known of [found.filter(o => o.rim > WHOLE), found]) if (!enough()) {
+      const all = [...known], rough = found.filter(o => !known.includes(o)).map(o => settle(S, kinds.aim, o.G));
+      for (const c of [...rough, ...cards]) if (c && all.every(o => dist(o.c, c.c) > .4 * o.w)) all.push(c);
+      const more = all.length > 1 ? lay(all, known) : []; if (top(more) > top(tries)) tries = tries.concat(more);
+    }
+  }
+  tries.sort((a, b) => b.rank - a.rank);
   if (!tries.length) return { map: R.defaultMap(img.width, img.height), score: 0, sure: false, other: null, pockets: [] };
   const [best] = tries, mid = H => apply(H, R.PAGE_W / 2, R.PAGE_H / 2), step = dist(mid(best.H), apply(best.H, R.PAGE_W / 2 + PITCH_X, R.PAGE_H / 2));
   const next = tries.find(t => dist(mid(t.H), mid(best.H)) > .5 * step), close = !!next && best.rank - next.rank < SURE.lead;
