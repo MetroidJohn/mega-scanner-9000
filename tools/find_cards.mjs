@@ -19,7 +19,7 @@ const LEAST = .7;   // of last time's pages. A shop with fewer is not believed
 // ---------- reading ----------
 const wait = ms => new Promise(ok => setTimeout(ok, ms));
 // One request after the other, half a second apart, and more patience after each that failed.
-export function asker({ gap = 500, pause = 5e3, tries = 5 } = {}) {
+export function asker({ gap = 500, pause = 4e3, tries = 3 } = {}) {
   let free = 0;
   return async url => {
     for (let n = 1; ; n++) {
@@ -29,7 +29,7 @@ export function asker({ gap = 500, pause = 5e3, tries = 5 } = {}) {
       free = Date.now() + gap;
       if (r?.ok && body !== null) return body;
       if (n === tries) throw new Error(`${url} answered ${r?.status ?? 'nothing'}`);
-      free += Math.max(pause * 2 ** (n - 1), 1e3 * Math.min(+r?.headers.get('retry-after') || 0, 120));
+      free += Math.max(pause * 2 ** (n - 1), 1e3 * Math.min(+r?.headers.get('retry-after') || 0, 30));
     }
   };
 }
@@ -172,14 +172,16 @@ export function pack(cards, last) {
 }
 
 // A shop's products as "handle<tab>title" lines, one text per list. Now and then a list is "not found" for a moment, so those that failed are asked for
-// again at the end. If two of a hundred are missing even then, the shop is taken as it is.
-export async function readShop({ name, site }, ask, log = console.error, pause = 2e4) {
+// again at the end. If two of a hundred are missing even then, the shop is taken as it is. One that is too slow today has its turn next week.
+export async function readShop({ name, site }, ask, log = console.error, pause = 2e4, most = 10 * 6e4) {
+  const end = Date.now() + most;
   const lists = listsIn(await ask(`${site}/sitemap.xml`), site), out = [];
   let todo = lists;
   for (let round = 0; todo.length && round < 4; round++) {
     if (round) await wait(pause);
     const failed = [];
     for (const url of todo) {
+      if (Date.now() > end) throw new Error(`too slow, ${out.length} of ${lists.length} lists in ${Math.round(most / 6e4)} minutes`);
       try { out.push(productsIn(await ask(url)).map(p => p.join('\t')).join('\n')); } catch (e) { failed.push(url); if (failed.length > Math.max(2, lists.length * .1)) throw e; }
     }
     todo = failed;

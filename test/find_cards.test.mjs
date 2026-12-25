@@ -135,5 +135,5 @@ test('a list that is not found for a moment does not cost the shop, nor one of f
   const web = (n, fails) => { const asked = {}; return async u => { if (u.endsWith('/sitemap.xml')) return all(n).map(i => `<sitemap><loc>${url(i).replace('&', '&amp;')}</loc></sitemap>`).join(''); const i = all(n).find(i => u === url(i)); asked[i] = (asked[i] || 0) + 1; if (asked[i] <= (fails[i] || 0)) throw new Error('404'); return `<url><loc>${site}/products/p-${i}</loc></url>`; }; };
   const read = (n, fails) => readShop({ name: 'Shop', site }, web(n, fails), m => said.push(m), 1).then(l => l.length);
   assert.equal(await read(10, { 3: 1, 7: 2 }), 10); assert.equal(said.length, 0); assert.equal(await read(50, { 9: 99 }), 49); assert.match(said[0], /without 1 of 50/);
-  await assert.rejects(read(50, { 9: 99, 10: 99 }), /2 of 50/); await assert.rejects(read(30, Object.fromEntries(all(30).map(i => [i, 99]))), /404/);
+  await assert.rejects(read(50, { 9: 99, 10: 99 }), /2 of 50/); await assert.rejects(readShop({ name: 'Shop', site }, web(9, {}), () => {}, 1, -1), /too slow/); await assert.rejects(read(30, Object.fromEntries(all(30).map(i => [i, 99]))), /404/);
 });
