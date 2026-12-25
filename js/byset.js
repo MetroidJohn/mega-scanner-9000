@@ -16,7 +16,7 @@ const COPIES = 3, ALIKE = -90;                        // how many known copies s
 
 // The sets that two or more of the known cards are from, best first. A set counts only with cards that no set before it has.
 function setsOf(known, lib) {
-  const has = new Map(), put = (i, look) => { for (const { s, look: l } of known) if (l === look) { const c = lib.set[i]; if (!has.has(c)) has.set(c, new Set()); has.get(c).add(s); } };
+  const has = new Map(), put = (i, look) => { for (const { s, look: l } of known) if (lib.kin[l] === lib.kin[look]) { const c = lib.set[i]; if (!has.has(c)) has.set(c, new Set()); has.get(c).add(s); } };
   for (let i = 0; i < lib.m; i++) put(i, lib.front[i]);
   for (const [i, look] of lib.back) put(i, look);
   const out = [], left = new Set(known.map(k => k.s)), count = c => [...has.get(c)].filter(s => left.has(s)).length;
@@ -35,7 +35,9 @@ function contents(set, lib) {
     const name = lib.name[i], n = parseInt(lib.nums[i]);
     names.set(look, name); if (n > 0 && !(place.get(name) <= n)) place.set(name, n);
   };
-  for (let i = 0; i < lib.m; i++) if (lib.set[i] === set) { add(i, lib.front[i]); if (lib.back.has(i)) add(i, lib.back.get(i)); }
+  // A card may have been known by the first look of its kind, so that one stands for it too
+  const both = (i, look) => { if (look < lib.n) { add(i, lib.kin[look]); add(i, look); } };
+  for (let i = 0; i < lib.m; i++) if (lib.set[i] === set) { both(i, lib.front[i]); if (lib.back.has(i)) both(i, lib.back.get(i)); }
   for (const [name, n] of place) at.set(n, name);
   return { names, place, at };
 }

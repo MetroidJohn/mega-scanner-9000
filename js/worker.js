@@ -17,8 +17,8 @@ const shown = p => {
   const s = lib.sets[p.set] || {};
   return { id: p.id, set: p.set, sn: s.name || p.set.toUpperCase(), num: p.num, name: p.name, lang: p.lang, finishes: p.finishes, rarity: p.rarity, img: `https://cards.scryfall.io/small/front/${p.id[0]}/${p.id[1]}/${p.id}.jpg`, normal: NORMAL.has(s.type) && !p.promo && !COPIES.has(p.set), rel: s.released };
 };
-// What the library says about a pocket, with the printings that show its pictures.
-const told = x => x && { status: x.status, score: x.score, margin: x.margin, pose: x.pose, contrast: x.contrast, clear: x.clear, prints: x.look == null ? [] : printsOf(lib, x.look).map(shown),
+// What the library says about a pocket, with the printings that show its pictures: those of the best look, then those of looks that fit about as well.
+const told = x => x && { status: x.status, score: x.score, margin: x.margin, pose: x.pose, contrast: x.contrast, clear: x.clear, prints: x.look == null ? [] : [x.look, ...x.kin].flatMap(l => printsOf(lib, l)).map(shown),
   candidates: x.candidates.map(c => ({ score: c.score, prints: printsOf(lib, c.look).slice(0, 12).map(shown) })) };
 
 function read(m) {

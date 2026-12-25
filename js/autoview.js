@@ -3,7 +3,7 @@
 //
 //   const v = autoView(view)        view() says what of the camera's picture is on the screen (see camera.js)
 //   v.see(cards, label)             the cards in the picture now, as auto.js gives them: [{ key, corners, state, name }]. label(key, name): what to
-//                                   write on a captured one, as [its name, its price]
+//                                   write on a captured one, as [its name, its price, the level of that, see signal.js]
 //   v.move(m)                       how the picture has moved since: nine numbers, see `drift` of auto.js; null: not at all
 //   v.add(key, photo, sure, open)   the photo of a card that was captured, or that stays orange. With the same key, it takes the place of the first
 //   v.drop(key)                     takes it out of the row again
@@ -44,10 +44,10 @@ export function autoView(view) {
       for (const { key, corners, state, name } of list) {
         let c = cards.get(key);
         if (!c) { cards.set(key, c = { line: svg('polygon'), tag: el('span', { className: 'tag', hidden: true }) }); lines.append(c.line); moving.append(c.tag); }
-        const on = corners.map(p => onScreen(part, p)), [title, price] = state === 'done' ? label(key, name) : [], said = title ? `${title} ${price || ''}` : '';
+        const on = corners.map(p => onScreen(part, p)), [title, price, level] = state === 'done' ? label(key, name) : [], said = title ? `${title} ${price || ''}` : '';
         c.line.setAttribute('points', on.map(p => p.map(v => v.toFixed(1)).join()).join(' '));
         if (c.state !== state) c.line.setAttribute('class', c.state = state); // only then, so that the flash of a new capture is not started again
-        if (c.said !== said) { c.said = said; c.tag.hidden = !said; c.tag.replaceChildren(el('b', { textContent: title || '' }), ...(price ? [el('i', { textContent: price })] : [])); }
+        if (c.said !== said) { c.said = said; c.tag.hidden = !said; c.tag.replaceChildren(el('b', { textContent: title || '' }), ...(price ? [el('i', { className: `v${level}`, textContent: price })] : [])); }
         if (said) { const { x, y, width } = tagPlace(on); c.tag.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`; c.tag.style.maxWidth = `${Math.max(56, width + 6).toFixed(0)}px`; }
       }
     },

@@ -298,12 +298,16 @@ function verdict(found, lib) {
   const [best] = found, other = found.find(f => lib.art[f.look] !== lib.art[best.look]);
   return { look: best.look, points: best.score, lead: best.score - (other ? other.score : best.score - 99), p: best.p, found };
 }
+// Reprints of the same art in the same kind of frame can have looks of their own, because the frame is of another colour, or the print paler. The looks
+// of that kind that a photo fits about as well as the best one: which of their printings it is, which.js can tell better.
+const NEAR = 26;                                     // points
+export const kinOf = ([best, ...rest], lib) => [...new Set(rest.filter(f => f.look !== best.look && lib.kin[f.look] === lib.kin[best.look] && best.score - f.score < NEAR).map(f => f.look))];
 // Sure: far ahead, or ahead and a good match. On 300 drawn pages, dark, steep, cut off and with gaps, this named none of 2345 cards wrong;
 // margin alone, as above for placing the page, named 8.
 function entry({ look, points, lead, p, found }, P, lib) {
   const margin = lead / RANGE, score = share(points), status = margin >= .15 || (margin >= .1 && score >= .6) ? 'sure' : score < LIMITS.empty ? 'empty' : 'check', arts = new Set(), first = [], more = [];
   for (const f of found) { const a = lib.art[f.look]; (arts.has(a) ? more : first).push({ look: f.look, score: share(f.score) }); arts.add(a); }
-  return { status, look: status === 'empty' ? null : look, score: share(points), margin: lead / RANGE, pose: { dx: p.x, dy: p.y, k: p.k, t: p.t, e: p.e, s: p.s }, ...strength(P, p, lib, look), candidates: first.concat(more).slice(0, 6) };
+  return { status, look: status === 'empty' ? null : look, kin: kinOf(found, lib), score: share(points), margin: lead / RANGE, pose: { dx: p.x, dy: p.y, k: p.k, t: p.t, e: p.e, s: p.s }, ...strength(P, p, lib, look), candidates: first.concat(more).slice(0, 6) };
 }
 // How strongly the photo shows the patterns of this look, next to how strongly its print does. contrast: in shares of the light around,
 // which shade leaves as they are. clear: as light, next to that of the darkest spots. Seen through an empty pocket, a card has not only
@@ -321,6 +325,7 @@ function strength(P, p, lib, look) {
 }
 
 // ---------- the library ----------
+const GONE = 0xffffffff;                              // the look of an entry that a later one stands for
 // A file is the length of a table of contents, the table, and then plain arrays of numbers.
 async function unpack(bytes) {
   const buf = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
@@ -340,7 +345,7 @@ export async function openLibrary(files) {
   const lib = {
     version: index.version, date: index.date, n, m, D, K, contexts: b.photo_steps.length + 1, W: b.W, base: b.mean.map((v, i) => v + b.shift[i]), steps: b.steps, pattern: b.pattern, faint: b.faint[0], typical: b.typical,
     kind: Uint8Array.from(len, l => b.print_steps.reduce((c, s) => c + (l >= s), 0)), worth: b.worth, photoSteps: b.photo_steps,
-    first: new Int8Array(n * D), close: new Uint8Array(n * PIECES), strong: new Uint8Array(n), art: new Uint32Array(n),
+    first: new Int8Array(n * D), close: new Uint8Array(n * PIECES), strong: new Uint8Array(n), art: new Uint32Array(n), kin: Uint32Array.from({ length: n }, (_, l) => l),
     id: new Uint8Array(m * 16), set: new Uint16Array(m), name: new Uint32Array(m), lang: new Uint8Array(m), kindOf: new Uint8Array(m), day: new Uint16Array(m), front: new Uint32Array(m), back: new Map(),
     codes: [], names: [], langs: [], nums: [], sets: Object.fromEntries(Object.entries(index.sets).map(([c, [name, type, released]]) => [c, { name, type, released }])),
     room: new Int32Array(n), votes: new Float32Array(PIECES * 256), r: new Float32Array(PIECES), spare: [numbers(K), numbers(K)],
@@ -351,11 +356,13 @@ export async function openLibrary(files) {
   for (const { file } of index.parts) {
     const p = await unpack(await get(file)), s = p.sets.map(set), t = p.names.map(name), l = p.langs.map(lang), c = p.looks;
     for (let d = 0; d < D; d++) lib.first.set(p.first.subarray(d * c, d * c + c), d * n + a);
-    lib.close.set(p.close, a * PIECES); lib.strong.set(p.strong, a); lib.art.set(p.art, a);
+    lib.close.set(p.close, a * PIECES); lib.strong.set(p.strong, a); lib.art.set(p.art, a); if (p.kin) lib.kin.set(p.kin, a);
     lib.id.set(p.id, z * 16); lib.kindOf.set(p.kind, z); lib.day.set(p.day, z); lib.front.set(p.look, z);
     for (let i = 0; i < p.prints; i++) { lib.set[z + i] = s[p.set[i]]; lib.name[z + i] = t[p.name[i]]; lib.lang[z + i] = l[p.lang[i]]; }
     for (let i = 0; i < p.back.length; i += 2) lib.back.set(z + p.back[i], p.back[i + 1]);
     if (p.prints) lib.nums.push(...p.nums.split('\n'));
+    // A print that was found to have another look than its entry in an earlier part says
+    for (let i = 1; i < p.again?.length; i += 2) { lib.front[p.again[i]] = GONE; lib.back.delete(p.again[i]); }
     a += c; z += p.prints;
   }
   return lib;
@@ -405,7 +412,7 @@ export function byName(lib, text, limit = 60) {
 }
 function index(lib) {
   const key = Float64Array.from(lib.day, (d, i) => (d * 2 + ordinary(lib, i)) * 2 ** 20 + lib.m - i).sort().reverse();
-  return { names: lib.names.map(plain), newest: Uint32Array.from(key, k => lib.m - k % 2 ** 20) };
+  return { names: lib.names.map(plain), newest: Uint32Array.from(key, k => lib.m - k % 2 ** 20).filter(i => lib.front[i] !== GONE) };
 }
 
 export const inside = { verdict, entry, outline, lies, grid, straighten, sample, settle, look16, look48, numbers, votes, tally, agreement, shortPrint, candidates, around, closer, compare, UPRIGHT, EDGE, PIECES, STEP };

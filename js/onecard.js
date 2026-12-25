@@ -7,7 +7,7 @@
 //
 // Units: mm on the card, (0, 0) its middle. A pose { x, y, k, t, e, s } says how a card lies on the outline, as in search.js.
 import { CARD_W, CARD_H, PITCH_X, PITCH_Y, describe } from './recognize.js';
-import { LIMITS } from './search.js';
+import { LIMITS, kinOf } from './search.js';
 import kernel from './kernel.js';
 
 const GX = 32, GY = 48, PX = 8, PY = 12, PIECES = PX * PY, NUMBERS = 16 * 24 * 3, OFF = 14, AROUND = 6, EPS = .5; // as in search.js
@@ -314,7 +314,7 @@ export function lookUp(img, corners, lib, { turns = [0, 2], hint = [] } = {}) {
   const [b] = found, margin = ahead(found, lib) / RANGE, score = share(b.score), side = b.turn % 2;
   const status = sure(score, margin) ? 'sure' : score < LIMITS.empty ? 'empty' : 'check', arts = new Set(), first = [], more = [];
   for (const f of found) { const a = lib.art[f.look]; (arts.has(a) ? more : first).push({ look: f.look, score: share(f.score) }); arts.add(a); if (first.length > 5) break; }
-  return { status, look: status === 'empty' ? null : b.look, score, margin, ...placed(corners, b.turn, side, b.p), contrast: contrast(at[b.turn].V, b.p, lib, b.look), candidates: first.concat(more).slice(0, 6), fitted: n };
+  return { status, look: status === 'empty' ? null : b.look, kin: kinOf(found, lib), score, margin, ...placed(corners, b.turn, side, b.p), contrast: contrast(at[b.turn].V, b.p, lib, b.look), candidates: first.concat(more).slice(0, 6), fitted: n };
 }
 
 // Is the card with these corners (as for lookUp, in another picture) still the one that shows this look? Much quicker than looking it up.

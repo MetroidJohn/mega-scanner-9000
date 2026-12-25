@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { samples, kind, voiceFor } from '../js/signal.js';
+import { samples, kind, voiceFor, levelOf } from '../js/signal.js';
 
 const RATE = 48000, NAMES = ['shot', 'good', 'look', 'none'], top = d => d.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
 // How strongly a sound rings at a pitch, and which of a few pitches is its strongest
@@ -29,5 +29,6 @@ test('the answer', () => {
 test('the voice goes by the price', () => {
   const said = [0, .5, .99, 1, 4.99, 5, 9.99, 10, 24.99, 25, 49.99, 50, 100, 2500].map(v => +/price-(\d)/.exec(voiceFor(v))[1]);
   assert.deepEqual(said, [1, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 6]); assert.equal(voiceFor(null), 'own.wav');
+  assert.deepEqual([0, .994, .996, 4.99, 5, 9.996, 24.99, 25, 50, null, undefined].map(levelOf), [1, 1, 2, 2, 3, 4, 4, 5, 6, 0, 0], 'the color too, by the price as it is written');
   for (const v of [0, 1, 5, 10, 25, 50, null]) assert.ok(fs.statSync(new URL(`../sounds/${voiceFor(v)}`, import.meta.url)).size > 1000);
 });

@@ -175,12 +175,12 @@ async function askPrices(cards) {
   for (const code of new Set(got.map(c => c.set))) { const old = readPrices('prices:' + code); save('prices:' + code, { at: old?.at || 1, // not the prices of the whole set, so still to be fetched
     usd: { ...old?.usd, ...Object.fromEntries(got.filter(c => c.set === code).map(c => [c.id, usd[c.id]])) } }); }
 }
-// What the most valuable card in these pockets costs, for the voice that says it (signal.js). A price that is not here yet is waited for, but not long.
+// The most valuable card in these pockets, for signal.js, which shows and says what it is worth. A price that is not here yet is waited for, but not long.
 async function valueIn(pockets) {
   const cards = pockets.filter(x => x.status === 'sure').map(x => cardAt(x.card)).filter(Boolean);
   if (!rate || cards.some(c => !usdOf(c).length)) await Promise.race([Promise.all([priceGuests(cards), rate ? null : freshRate()]), new Promise(ok => setTimeout(ok, 2500))]).catch(() => {});
-  const all = cards.map(price).filter(v => v != null);
-  return all.length ? Math.max(...all) : null;
+  const [best] = cards.map(c => ({ dollars: price(c), name: front(c) })).filter(v => v.dollars != null).sort((a, b) => b.dollars - a.dollars);
+  return best ? { ...best, price: money(best.dollars) } : null;
 }
 async function refreshPrices(force) {
   if (set === anySet) { if (force || stale(rate)) await freshRate().catch(() => {}); return drawCards(); }
@@ -478,7 +478,7 @@ let table = null; // while the camera watches: { engine, view, page, slots: key 
 function watchTable() {
   if (table) return;
   const t = table = { engine: null, view: autoView(view), page: null, slots: new Map(), told: [], later: [], seen: Date.now(), orange: 0 };
-  const label = (key, name) => { const c = cardAt(t.slots.get(key)?.slot.card), p = c && price(c); return [c ? front(c) : name, p ? money(p) : '']; };
+  const label = (key, name) => { const c = cardAt(t.slots.get(key)?.slot.card), p = c && price(c); return [c ? front(c) : name, p ? money(p) : '', signal.levelOf(p || null)]; };
   const see = cards => {
     if (table !== t) return;
     t.view.see(cards, label);
@@ -1652,13 +1652,15 @@ function unpackLibrary() {
   ready = ask({ library: true }).catch(e => { ready = null; toast('The card library could not be opened. Close the app, open it again, and try once more.'); throw e; });
   ready.catch(() => {});
 }
-// New cards come out all the time, so what is new is fetched once a day. If that is much, because every fingerprint got better, it asks first.
+// New cards come out all the time, so what is new is fetched once a day, and right after an update of the app, which may be about just that. If that is
+// much, because every fingerprint got better, it asks first.
+const libraryIsNew = () => { settings.set('library', Date.now()); settings.set('libraryFor', VERSION); };
 async function renewLibrary() {
-  if (Date.now() - settings.get('library') < DAY || navigator.onLine === false) return;
+  if (Date.now() - settings.get('library') < DAY && settings.get('libraryFor') === VERSION || navigator.onLine === false) return;
   try {
     const size = await librarySize(), much = size > 3e6;
     if (much && dlg.open) return;
-    settings.set('library', Date.now());
+    libraryIsNew();
     if (!size || much && !await getLibrary('There is a better card library, which recognizes more cards. The one on your phone keeps working until this one is here.', size)) return;
     if (!much) await fetchLibrary();
     unpackLibrary();
@@ -1674,7 +1676,7 @@ async function getLibrary(why, size) {
   })) return false;
   show('Get the card library', null, el('p', { textContent: 'Downloading. You can leave this open.' }), bar);
   dlg.onclose = () => stop.abort();
-  try { await fetchLibrary(v => { bar.value = v; }, stop.signal); settings.set('library', Date.now()); } catch (e) { toast(stop.signal.aborted ? 'Stopped. What was downloaded is kept for next time.' : e.message); return false; } finally { dlg.onclose = null; if (dlg.open) dlg.close(); }
+  try { await fetchLibrary(v => { bar.value = v; }, stop.signal); libraryIsNew(); } catch (e) { toast(stop.signal.aborted ? 'Stopped. What was downloaded is kept for next time.' : e.message); return false; } finally { dlg.onclose = null; if (dlg.open) dlg.close(); }
   return true;
 }
 async function useSet(full) {
