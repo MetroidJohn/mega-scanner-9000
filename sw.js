@@ -3,12 +3,12 @@
 // hand out old files, and an app made of both would not work. js/update.js decides when to switch.
 // The list is written by tools/version.mjs.
 const FILES = {
-  'index.html': 'bdde1778c73f9e4f',
+  'index.html': '48bf086497339584',
   'manifest.webmanifest': 'e42379dec079acb2',
   'icon.svg': '5e23bb1bf51e741b',
   'icon.png': 'cf13a2118db68a7a',
   'icon-192.png': '3586a2cebe36a3a2',
-  'css/style.css': '5d6386121ffed356',
+  'css/style.css': 'f92074bc5f4d42ac',
   'js/anypage.js': '420f5b668ea7c68e',
   'js/anyset.js': 'bbc7b5504b17ba51',
   'js/app.js': 'fd1b63cf2fdde10f',
@@ -33,7 +33,7 @@ const FILES = {
   'js/single.js': '04dad80531707714',
   'js/store.js': '6c4ecab989163da3',
   'js/update.js': '77c6dc883a41d333',
-  'js/version.js': 'f68adac53cf01c3d',
+  'js/version.js': '1d61c5673658acc9',
   'js/which.js': '33bec928c9dc9721',
   'js/worker.js': '907baaf1daaf6679',
   'js/xlsx.js': '7b57baaf21af2695',
