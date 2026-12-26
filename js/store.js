@@ -59,6 +59,14 @@ async function contents(d) {
 }
 // During a test: what the real database holds.
 export const real = async () => contents(await connect(REAL));
+// The page for friends as it was made last, so that it is there at once: what makePage in app.js keeps. Gives it, or takes a new one. It has a database of
+// its own, because it can be made anew at any time: it is in no backup, and nothing else has to wait for it.
+export async function lastPage(page) {
+  const d = await new Promise((ok, no) => { const r = indexedDB.open(`${NAME}-page`, 1); r.onupgradeneeded = () => r.result.createObjectStore('page'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+  const t = d.transaction('page', page ? 'readwrite' : 'readonly'), end = done(t), s = t.objectStore('page'), q = page ? s.put(page, 'last') : s.get('last');
+  await end.finally(() => d.close());
+  return page || q.result || null;
+}
 // What Binder Scanner has on this phone, or null if it was never used here. It is only read.
 export async function binder() {
   const d = await new Promise((ok, no) => {

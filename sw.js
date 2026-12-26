@@ -3,7 +3,7 @@
 // hand out old files, and an app made of both would not work. js/update.js decides when to switch.
 // The list is written by tools/version.mjs.
 const FILES = {
-  'index.html': 'a4ed162430ec807a',
+  'index.html': '272284d957ae9dd8',
   'manifest.webmanifest': 'e42379dec079acb2',
   'icon.svg': '5e23bb1bf51e741b',
   'icon.png': 'cf13a2118db68a7a',
@@ -14,7 +14,7 @@ const FILES = {
   'img/chest-front.webp': '509ebe0301a9f964',
   'js/anypage.js': '56b1a0868b9bc03f',
   'js/anyset.js': 'b3456d81214da212',
-  'js/app.js': 'b834d934f651967e',
+  'js/app.js': '5cbf34dfa8029850',
   'js/auto.js': '9aba5230196b9ea6',
   'js/autoview.js': '5f8be810b523ab0f',
   'js/autoworker.js': '89da05284a1c1859',
@@ -56,7 +56,7 @@ const FILES = {
   'js/single.js': '8af0c3d2e2465405',
   'js/spot.bin': '4eaba59b6c262ef1',
   'js/spot.js': '016e43dc175e1231',
-  'js/store.js': '5ecae058a067af84',
+  'js/store.js': 'ef6a8d3c4b9275e9',
   'js/table.js': 'fe1e887402d2fa88',
   'js/tellworker.js': '5d806db801e0641e',
   'js/terms-mana.js': '0a7dccba9ee3d589',
@@ -72,7 +72,7 @@ const FILES = {
   'js/trickkit.js': 'f4147bb9fb9df133',
   'js/tricks.js': 'a79d21eef9358638',
   'js/update.js': '77c6dc883a41d333',
-  'js/version.js': '090e6176de1ec20c',
+  'js/version.js': 'd4a3c87704042d4b',
   'js/view.js': '29129ce65f40966f',
   'js/watch.js': 'b82ae60df56bbec3',
   'js/which.js': '1a756ed2256088be',
