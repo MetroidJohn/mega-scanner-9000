@@ -1,0 +1,63 @@
+// Asks Scryfall for cards, and what a US dollar is worth. Used by the app (scryfall.js) and by the page that a link for friends opens (friends.js).
+import { myTurn, shutOut } from './pace.js';
+export const API = 'https://api.scryfall.com';
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+export async function fetchOk(url, retries = 3, limit = 2e4, more = {}) {
+  const cards = url.startsWith(`${API}/cards/`);
+  for (let n = 0; ; n++) {
+    if (cards) await myTurn();
+    let r = null;
+    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), limit); // for an answer to begin, not to finish
+    try { r = await fetch(url, { ...more, signal: stop.signal }); } catch { /* offline, dropped or silent: retry below */ } finally { clearTimeout(timer); }
+    if (r?.ok) return r;
+    if (cards && r?.status === 429) shutOut();
+    if (n === retries || (r && r.status !== 429 && r.status < 500)) throw new Error(`Could not reach ${new URL(url).host}. Check your connection and try again.`);
+    await wait(1000 * 2 ** n);
+  }
+}
+
+export const fetchCards = (code, retries, limit) => search(`e:${code}`, 'order=set&include_extras=true&include_variations=true', retries, limit);
+export async function search(q, how, retries, limit) {
+  const cards = [];
+  let url = `${API}/cards/search?q=${encodeURIComponent(q)}&unique=prints&${how}`;
+  while (url) {
+    const page = await (await fetchOk(url, retries, limit)).json();
+    cards.push(...page.data);
+    url = page.has_more ? page.next_page : null;
+  }
+  return cards;
+}
+// Any cards, which Scryfall answers 75 at a time. list: { id } or { set, collector_number } of each. lot: gets what Scryfall says about the next ones,
+// and how many were asked for so far. The next ones wait until it is through.
+export async function anyCards(list, lot) {
+  for (let i = 0; i < list.length; i += 75) {
+    const body = JSON.stringify({ identifiers: list.slice(i, i + 75) });
+    await lot((await (await fetchOk(`${API}/cards/collection`, 2, 2e4, { method: 'POST', headers: { 'content-type': 'application/json' }, body })).json()).data, Math.min(i + 75, list.length));
+  }
+}
+
+export const asCard = c => ({ id: c.id, num: c.collector_number, name: c.name, rarity: c.rarity, lang: c.lang, finishes: c.finishes || [], img: (c.image_uris || c.card_faces?.[0]?.image_uris)?.small || '' });
+// TCGplayer market prices in US dollars, as { card id: [regular, foil, TCGplayer product id] }, with null where there is none.
+export const toPrices = cards => Object.fromEntries(cards.map(({ id, prices: p = {}, tcgplayer_id: tcg, tcgplayer_etched_id: etched }) =>
+  [id, [...[p.usd, p.usd_foil ?? p.usd_etched].map(v => v == null ? null : +v), tcg ?? etched ?? null]]));
+// The least that a card costs, regular or foil.
+export const cheapest = usd => { const p = (usd || []).slice(0, 2).filter(v => v != null); return p.length ? Math.min(...p) : null; };
+
+// Only what is in a set, without the fingerprints that scanning needs: { cards, usd }. It is kept for a week. ask: false takes only a list that is
+// on the phone already, or null.
+export async function listCards(code, ask = true) {
+  const box = await caches.open('set-lists').catch(() => null), key = `https://set-lists/${code}`, old = await box?.match(key).then(r => r?.json()).catch(() => null);
+  if (!ask || (old && Date.now() - old.at < 7 * 864e5)) return old || null;
+  try {
+    const cards = await fetchCards(code, 1, 8e3), list = { at: Date.now(), cards: cards.map(asCard), usd: toPrices(cards) };
+    await box?.put(key, new Response(JSON.stringify(list))).catch(() => {}); return list;
+  } catch (e) { if (old) return old; throw e; }
+}
+
+// Canadian dollars per US dollar, from the European Central Bank's daily rates.
+export async function fetchRate() {
+  const { rates, date } = await (await fetchOk('https://api.frankfurter.dev/v1/latest?base=USD&symbols=CAD', 1, 8e3)).json();
+  if (!(rates?.CAD > 0)) throw new Error('No exchange rate');
+  return { cad: rates.CAD, date };
+}

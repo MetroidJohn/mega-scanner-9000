@@ -4,10 +4,13 @@ import { listSets, listCards, findNames, printings, downloadSet, fetchPrices, fe
 import { lookUpBox, lookUpDeck, boxName, slug } from './facetoface.js';
 import { collectionSheet } from './xlsx.js';
 import { collectionPage } from './page.js';
+import { pack } from './link.js';
+import { cheapest } from './ask.js';
 import { saveBackup, readBackup, restore, moved as refit, summary, many, lacking } from './backup.js';
 import { ANY, choosePrints, samePage, likest, seenThrough, setsOn, addCard, twinOnList } from './anyset.js';
 import { librarySize, haveLibrary, fetchLibrary } from './catalog.js';
-import { shows, quality, merge, doubt, missing, front, BASIC } from './pages.js';
+import { shows, quality, merge, doubt } from './pages.js';
+import { front, BASIC, lackOf } from './lack.js';
 import { relight, poor } from './light.js';
 import { CARD_SHOPS, CARD_LINKS, ask as askShops, compare } from './cardshops.js';
 import { SHOPS, FACE_TO_FACE, LINKS, delivered, readShop, bySet, indexSets, matchShop, deckTitle } from './boxshops.js';
@@ -1442,12 +1445,12 @@ async function myPhotos(say, before) {
 // its list is fetched. With more than 20 sets, those that you have most of; and not of collections of all kinds of reprints, which have thousands.
 async function lackingCards(say) {
   let online = true; // once a list could not be fetched, only those on the phone are used
-  const out = new Map(), mine = s => s.cards.filter(total), sets = [...library.sets].sort((a, b) => mine(b).length - mine(a).length).slice(0, 20), cheapest = usd => { const p = (usd || []).slice(0, 2).filter(v => v != null); return p.length ? cad(Math.min(...p)) : null; };
+  const out = new Map(), mine = s => s.cards.filter(total), sets = [...library.sets].sort((a, b) => mine(b).length - mine(a).length).slice(0, 20);
   for (const [n, s] of sets.entries()) {
     say(`Checking set ${n + 1} of ${sets.length}\u2026`);
-    const list = s.part ? await listCards(s.code, online).catch(() => { online = false; return null; }) : s, own = mine(s), nums = new Set(own.map(c => c.num));
+    const list = s.part ? await listCards(s.code, online).catch(() => { online = false; return null; }) : s;
     if (!list || list.cards.length > 700) continue;
-    out.set(s.code, missing(list.cards, c => nums.has(c.num)).map(i => { const c = list.cards[i]; return { num: c.num, name: front(c), each: s.part ? cheapest(list.usd[c.id]) : price(c), official: c.img.replace('/small/', '/normal/'), other: own.find(o => front(o) === front(c))?.num }; }));
+    out.set(s.code, lackOf(list.cards, mine(s), c => s.part ? cad(cheapest(list.usd[c.id])) : price(c)));
   }
   return out;
 }
@@ -1477,18 +1480,26 @@ const makePage = button => busily(button, async say => {
   // If its dialog was closed meanwhile, it does not push itself in front of what you are doing now
   if (button === $('page') || dlg.open && dlg.contains(button)) showPage(page); else toast('Your collection page is up to date.');
 });
+// The same page as a link that has all the cards in it (link.js), or null where they do not fit. cards/index.html is what it opens.
+function linkOf({ at, sets, lack, prices, list }) {
+  const n = (c, foil) => c.kinds.find(k => k.foil === foil)?.count || 0;
+  try { return `${new URL('cards/', location.href)}#${pack({ at, rate: rate?.cad, prices, sets: sets.map(s => ({ code: s.code, lack: list && lack.get(s.code)?.length > 0, cards: s.cards.map(c => ({ num: c.num, n: n(c, false), f: n(c, true) })) })) })}`; } catch { return null; }
+}
 let pageAt = null; // the address of the page that is shown
 const pageMade = $('pageMade'); // the line that says from when it is. While a page is being made, it is not in its button
 function showPage(p) {
   const { at, sets, lack, worth, without, prices, list } = p, n = [...lack.values()].reduce((t, l) => t + l.length, 0), more = newSince(p), then = new Date(at), named = then.toLocaleDateString('en-CA');
   const page = collectionPage({ sets: sets.map(s => ({ ...s, missing: list ? lack.get(s.code) : null })), date: day(at), note: worth, money, prices }), file = new File([page], `My Magic collection ${named}.html`, { type: 'text/html' });
   const send = { files: [file], title: 'My Magic collection' }, save = () => { download(file, file.name); toast('Saving the page to Downloads.'); };
+  const url = linkOf(p), copy = () => navigator.clipboard.writeText(url).then(() => toast('The link is copied. Paste it into a message.'), () => show('Your link', showPage.bind(null, p), el('p', { textContent: 'Copy this address and send it to your friends:' }), el('p', { className: 'address', textContent: url })));
   const change = what => { Object.assign(p, what); if (!testing) db.lastPage(p).catch(() => {}); showPage(p); }, again = el('button', { textContent: 'Update', onclick: () => makePage(again) });
   URL.revokeObjectURL(pageAt); pageAt = URL.createObjectURL(file);
   show('Your collection page', null,
     el('p', { className: 'note', textContent: `Made ${named === today() ? 'today' : `on ${shortDay(at)}`} at ${then.toLocaleTimeString('en-CA', { hour: 'numeric', minute: '2-digit' })}, ${more || 'no new cards'} since then.` }),
     el('iframe', { src: pageAt, title: 'Your collection page', className: 'preview', sandbox: 'allow-scripts' }),
-    el('div', { className: 'row' }, navigator.canShare?.(send) ? el('button', { className: 'primary', textContent: 'Send to friends', onclick: () => navigator.share(send).catch(e => { if (e.name !== 'AbortError') save(); }) }) : null, el('button', { textContent: `Save (${(file.size / 1048576).toFixed(1)} MB)`, onclick: save })),
+    url ? el('div', { className: 'row' }, navigator.share ? el('button', { className: 'primary', textContent: 'Send link', onclick: () => navigator.share({ title: send.title, url }).catch(e => { if (e.name !== 'AbortError') copy(); }) }) : null, el('button', { className: navigator.share ? '' : 'primary', textContent: 'Copy link', onclick: copy })) : null,
+    url ? el('p', { className: 'note', textContent: `With the link, friends see the official pictures and the prices of the day.${url.length > 1900 ? ` It is ${url.length.toLocaleString('en-CA')} letters long, and Discord takes no more than 2,000 in a message.` : ''} Your own photos are only in the file:` }) : null,
+    el('div', { className: 'row' }, navigator.canShare?.(send) ? el('button', { textContent: 'Send file', onclick: () => navigator.share(send).catch(e => { if (e.name !== 'AbortError') save(); }) }) : null, el('button', { textContent: `Save (${(file.size / 1048576).toFixed(1)} MB)`, onclick: save })),
     el('div', { className: 'row fit' }, rate ? el('button', { textContent: prices ? 'Hide prices' : 'Show prices', onclick: () => change({ prices: !prices }) }) : null, n ? el('button', { textContent: list ? 'Hide missing cards' : 'Show missing cards', onclick: () => change({ list: !list }) }) : null),
     el('p', { className: 'note', textContent: `This is what friends will see. It opens in any browser, without this app or an account.${without ? ` ${without} of your cards ${without === 1 ? 'shows' : 'show'} the official picture, because there is no photo yet or it came out too dark or too bright. To fix that, scan the page again in good light: the best photo of each card is kept.` : ''}` }), leftOut(),
     n ? el('p', { className: 'note', textContent: list ? `It also lists the cards you are missing from ${lack.size < sets.length ? `${lack.size} of your ${sets.length} sets` : 'each of your sets'}, ${n.toLocaleString('en-CA')} in all, so that friends can offer them.` : 'The cards you are missing are not on it.' }) : null,
@@ -1525,7 +1536,7 @@ function drawBackup() {
   const n = last ? newCards(last) : 0;
   note.textContent = testing ? 'You are testing it now' : !owned.size ? 'Save or load your cards' : !last ? 'You have none yet' : n ? `${many(n, 'new card')} since ${shortDay(last.at)}` : `Made ${shortDay(last.at)}`;
   note.classList.toggle('due', !!testing || (owned.size > 0 && (!last || n > 0)));
-  const page = lastMade(), more = page && newSince(page); pageMade.textContent = !page ? 'Web page with your photos' : more ? `${more} since ${shortDay(page.at)}` : `From ${shortDay(page.at)}`;
+  const page = lastMade(), more = page && newSince(page); pageMade.textContent = !page ? 'As a link, or with your photos' : more ? `${more} since ${shortDay(page.at)}` : `From ${shortDay(page.at)}`;
   if (testing) drawTest();
 }
 const allData = async () => { const [sets, shots, mine] = await Promise.all(['sets', 'scans', 'owned'].map(db.all)); return { sets, scans: shots, owned: mine }; };

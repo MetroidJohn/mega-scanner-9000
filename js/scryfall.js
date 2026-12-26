@@ -1,21 +1,6 @@
 import { fingerprint } from './recognize.js';
-import { myTurn, shutOut } from './pace.js';
-const API = 'https://api.scryfall.com';
-const wait = ms => new Promise(r => setTimeout(r, ms));
-
-async function fetchOk(url, retries = 3, limit = 2e4, more = {}) {
-  const cards = url.startsWith(`${API}/cards/`);
-  for (let n = 0; ; n++) {
-    if (cards) await myTurn();
-    let r = null;
-    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), limit); // for an answer to begin, not to finish
-    try { r = await fetch(url, { ...more, signal: stop.signal }); } catch { /* offline, dropped or silent: retry below */ } finally { clearTimeout(timer); }
-    if (r?.ok) return r;
-    if (cards && r?.status === 429) shutOut();
-    if (n === retries || (r && r.status !== 429 && r.status < 500)) throw new Error(`Could not reach ${new URL(url).host}. Check your connection and try again.`);
-    await wait(1000 * 2 ** n);
-  }
-}
+import { API, fetchOk, fetchCards, search, anyCards, asCard, toPrices } from './ask.js';
+export { listCards, fetchRate } from './ask.js';
 
 // The page about this very printing on Scryfall, for people to read. Only printings in these languages have theirs in the address.
 export const webPage = (code, c) => `https://scryfall.com/card/${code}/${encodeURIComponent(c.num)}${/^(es|fr|de|it|pt|ja|ko|ru|zhs|zht)$/.test(c.lang) ? `/${c.lang}` : ''}`;
@@ -25,29 +10,12 @@ export async function listSets() {
   return data.filter(s => s.card_count && !s.digital).map(s => ({ code: s.code, name: s.name, date: s.released_at || '', count: s.card_count }));
 }
 
-const fetchCards = (code, retries, limit) => search(`e:${code}`, 'order=set&include_extras=true&include_variations=true', retries, limit);
-async function search(q, how, retries, limit) {
-  const cards = [];
-  let url = `${API}/cards/search?q=${encodeURIComponent(q)}&unique=prints&${how}`;
-  while (url) {
-    const page = await (await fetchOk(url, retries, limit)).json();
-    cards.push(...page.data);
-    url = page.has_more ? page.next_page : null;
-  }
-  return cards;
-}
-
-// TCGplayer market prices in US dollars, as { card id: [regular, foil, TCGplayer product id] }, with null where there is none.
-const toPrices = cards => Object.fromEntries(cards.map(({ id, prices: p = {}, tcgplayer_id: tcg, tcgplayer_etched_id: etched }) =>
-  [id, [...[p.usd, p.usd_foil ?? p.usd_etched].map(v => v == null ? null : +v), tcg ?? etched ?? null]]));
+// TCGplayer market prices of a whole set.
 export const fetchPrices = async code => toPrices(await fetchCards(code));
-// The same for single cards from any set, which Scryfall answers 75 at a time.
+// The same for single cards from any set.
 export async function fetchCardPrices(ids) {
   const out = {};
-  for (let i = 0; i < ids.length; i += 75) {
-    const body = JSON.stringify({ identifiers: ids.slice(i, i + 75).map(id => ({ id })) });
-    Object.assign(out, toPrices((await (await fetchOk(`${API}/cards/collection`, 2, 2e4, { method: 'POST', headers: { 'content-type': 'application/json' }, body })).json()).data));
-  }
+  await anyCards(ids.map(id => ({ id })), cards => Object.assign(out, toPrices(cards)));
   return out;
 }
 // The fingerprint of one official picture, to even out the light on a photo of that card.
@@ -96,13 +64,6 @@ export async function fetchLists() {
 }
 export const goodLists = v => Object.values(v).every(l => l.length && l.every(h => /^[\w%.-]+$/.test(h)));
 
-// Canadian dollars per US dollar, from the European Central Bank's daily rates.
-export async function fetchRate() {
-  const { rates, date } = await (await fetchOk('https://api.frankfurter.dev/v1/latest?base=USD&symbols=CAD', 1, 8e3)).json();
-  if (!(rates?.CAD > 0)) throw new Error('No exchange rate');
-  return { cad: rates.CAD, date };
-}
-
 // Downloads a set once: the card list in Scryfall's order, and a fingerprint of each picture.
 export async function downloadSet({ code, name }, progress) {
   const cards = await fetchCards(code);
@@ -122,15 +83,4 @@ export async function downloadSet({ code, name }, progress) {
     }
   }));
   return { code, name, entries, prices: toPrices(cards), cards: cards.map(asCard) };
-}
-const asCard = c => ({ id: c.id, num: c.collector_number, name: c.name, rarity: c.rarity, lang: c.lang, finishes: c.finishes || [], img: (c.image_uris || c.card_faces?.[0]?.image_uris)?.small || '' });
-// Only what is in a set, without the fingerprints that scanning needs: { cards, usd }. It is kept for a week. ask: false takes only a list that is
-// on the phone already, or null.
-export async function listCards(code, ask = true) {
-  const box = await caches.open('set-lists').catch(() => null), key = `https://set-lists/${code}`, old = await box?.match(key).then(r => r?.json()).catch(() => null);
-  if (!ask || (old && Date.now() - old.at < 7 * 864e5)) return old || null;
-  try {
-    const cards = await fetchCards(code, 1, 8e3), list = { at: Date.now(), cards: cards.map(asCard), usd: toPrices(cards) };
-    await box?.put(key, new Response(JSON.stringify(list))).catch(() => {}); return list;
-  } catch (e) { if (old) return old; throw e; }
 }

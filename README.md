@@ -12,7 +12,7 @@ Lay your Magic: The Gathering cards on the table or open your binder, hold your 
    - "Single" is for one card at a time. In both, two fingers zoom, as in your phone's own camera. "From photos" takes pictures you already have, with "Auto" also of a whole table.
 4. The switch "To Collection" says where they go. On: straight into My Collection. Off: they are only shown under the camera, until you add them, all at once, page by page or card by card, or clear them.
 5. Orange cards need a tap to confirm. Tap any card to change it or its set, to add copies or to mark a foil.
-6. The tab My Collection has all your cards. Its search box takes names and numbers, and searches written the way Scryfall has them, for the cards you have: `o:"draw a card"`, `t:creature pow>=4`, `c:green mv<=2`, `cad>=5`, with `or`, `-` and brackets. The ? beside it has examples. "Show friends" opens the last web page of it, or makes one, with your own photos, where each of your sets also lists the cards you are missing from it, "Spreadsheet" a file for Google Sheets or Excel, and "Backup" one file with everything, to keep in Google Drive or to move to another phone.
+6. The tab My Collection has all your cards. Its search box takes names and numbers, and searches written the way Scryfall has them, for the cards you have: `o:"draw a card"`, `t:creature pow>=4`, `c:green mv<=2`, `cad>=5`, with `or`, `-` and brackets. The ? beside it has examples. "Show friends" opens the last web page of it, or makes one, where each of your sets also lists the cards you are missing from it. It goes out as a link, with official pictures, or as a file with your own photos. There is also "Spreadsheet", a file for Google Sheets or Excel, and "Backup", one file with everything, to keep in Google Drive or to move to another phone.
 
 Every card has a graph of its market price, green when it went up and red when it went down, for a month, three months, a year or all the time since February 2024 (`js/history.js`, `js/graph.js`). The past prices are kept on the `history` branch.
 
@@ -60,6 +60,10 @@ Photos of a table from your gallery go through `js/photo.js`, which reads every 
 `js/query.js` takes a search apart, and three files say what its words mean: `js/terms-text.js` (names, rules text, keywords, flavor text, artists, regular expressions), `js/terms-mana.js` (types, colors, mana, power and other numbers) and `js/terms-rest.js` (sets, rarity, formats, dates, prices, and the many `is:` words). They were compared with the real Scryfall on 5,500 cards, with several hundred searches. What they need to know of a card is made small by `js/facts.js`, and `js/texts.js` fetches it once and keeps it on the phone, so that searching works without internet.
 
 `js/anyset.js` also decides whether two photos show the same page, and `record` and `takeBack` in `js/app.js` do the counting.
+
+## How a link for friends works
+
+The cards are in the link itself. `js/link.js` packs which they are, and how many of each, into the part of the address behind the #, in two or three letters a card or less. So there is no server, nothing is stored anywhere, and only those who have the link can see them. It opens `cards/index.html`, where `js/friends.js` unpacks them and gets their names, pictures and the prices of the day from Scryfall. It shows the cards you had when you made the link.
 
 ## Where the data comes from
 

@@ -56,10 +56,4 @@ export function doubt(start, slots) {
   if (start == null && sure.length < 3) for (const x of sure) x.status = 'check';
 }
 
-export const front = c => c.name.split(' // ')[0], BASIC = /^(Snow-Covered )?(Plains|Island|Swamp|Mountain|Forest|Wastes)$/;
-// Which cards of a set are missing, as positions in its list. Of each name only the first version counts, because the later ones are special prints,
-// and basic lands do not count. A card that you only have in another version is still missing.
-export function missing(cards, have) {
-  const names = new Set();
-  return [...cards.keys()].filter(i => { const name = front(cards[i]), first = !names.has(name); names.add(name); return first && !BASIC.test(name) && !have(cards[i]); });
-}
+export { front, BASIC, missing } from './lack.js';

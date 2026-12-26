@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<!-- What a link for friends opens. The cards are in the link itself (js/link.js), and js/friends.js puts them on the page. -->
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' https://cards.scryfall.io; connect-src https://api.scryfall.com https://api.frankfurter.dev">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#14201b">
+<title>My Magic collection</title>
+<meta property="og:title" content="My Magic collection">
+<meta property="og:description" content="Tap to see every card, with its picture.">
+<meta property="og:image" content="https://metroidjohn.github.io/mega-scanner-9000/cards/preview.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../icon.svg">
+<style>
+html { color-scheme:dark; background:#14201b; }
+body { margin:0 auto; max-width:760px; padding:20px 14px 40px; background:#14201b; color:#eef3ee; font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif; }
+progress { display:block; width:100%; height:6px; margin-top:12px; accent-color:#e9b949; } progress[hidden] { display:none; }
+button { min-height:44px; padding:8px 18px; border:1px solid #35493f; border-radius:12px; background:#1e2d27; color:inherit; font:inherit; font-weight:600; }
+footer p { margin:0 0 12px; } footer a { color:#a9baaf; }
+</style>
+</head>
+<body>
+<header>
+<h1>My Magic collection</h1>
+<p class="total" id="total"></p>
+<p id="what"></p>
+<p class="how" id="how">One moment…</p>
+<progress id="bar" value="0" hidden></progress>
+</header>
+<main id="sets"></main>
+<footer>
+<p id="note"></p>
+<p>Made with <a href="../">MetroidJohn Mega Scanner</a>, the free app that knows your cards by their picture.</p>
+<p>MetroidJohn Mega Scanner is unofficial Fan Content permitted under the <a href="https://company.wizards.com/en/legal/fancontentpolicy" target="_blank" rel="noopener">Fan Content Policy</a>. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC. Pictures and prices are from <a href="https://scryfall.com" target="_blank" rel="noopener">Scryfall</a>.</p>
+</footer>
+<noscript><p>This page needs JavaScript.</p></noscript>
+<script type="module" src="../js/friends.js"></script>
+</body>
+</html>
