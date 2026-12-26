@@ -1444,7 +1444,7 @@ async function lackingCards(say) {
   let online = true; // once a list could not be fetched, only those on the phone are used
   const out = new Map(), mine = s => s.cards.filter(total), sets = [...library.sets].sort((a, b) => mine(b).length - mine(a).length).slice(0, 20), cheapest = usd => { const p = (usd || []).slice(0, 2).filter(v => v != null); return p.length ? cad(Math.min(...p)) : null; };
   for (const [n, s] of sets.entries()) {
-    say(`Missing cards, set ${n + 1} of ${sets.length}\u2026`);
+    say(`Checking set ${n + 1} of ${sets.length}\u2026`);
     const list = s.part ? await listCards(s.code, online).catch(() => { online = false; return null; }) : s, own = mine(s), nums = new Set(own.map(c => c.num));
     if (!list || list.cards.length > 700) continue;
     out.set(s.code, missing(list.cards, c => nums.has(c.num)).map(i => { const c = list.cards[i]; return { num: c.num, name: front(c), each: s.part ? cheapest(list.usd[c.id]) : price(c), official: c.img.replace('/small/', '/normal/'), other: own.find(o => front(o) === front(c))?.num }; }));
@@ -1486,14 +1486,26 @@ function showPage(p) {
   const change = what => { Object.assign(p, what); if (!testing) db.lastPage(p).catch(() => {}); showPage(p); }, again = el('button', { textContent: 'Update', onclick: () => makePage(again) });
   URL.revokeObjectURL(pageAt); pageAt = URL.createObjectURL(file);
   show('Your collection page', null,
-    el('div', { className: 'row fresh' }, el('span', { textContent: `Made ${named === today() ? 'today' : `on ${shortDay(at)}`} at ${then.toLocaleTimeString('en-CA', { hour: 'numeric', minute: '2-digit' })}, ${more || 'no new cards'} since then.` }), again),
+    el('p', { className: 'note', textContent: `Made ${named === today() ? 'today' : `on ${shortDay(at)}`} at ${then.toLocaleTimeString('en-CA', { hour: 'numeric', minute: '2-digit' })}, ${more || 'no new cards'} since then.` }),
     el('iframe', { src: pageAt, title: 'Your collection page', className: 'preview', sandbox: 'allow-scripts' }),
     el('div', { className: 'row' }, navigator.canShare?.(send) ? el('button', { className: 'primary', textContent: 'Send to friends', onclick: () => navigator.share(send).catch(e => { if (e.name !== 'AbortError') save(); }) }) : null, el('button', { textContent: `Save (${(file.size / 1048576).toFixed(1)} MB)`, onclick: save })),
     el('div', { className: 'row fit' }, rate ? el('button', { textContent: prices ? 'Hide prices' : 'Show prices', onclick: () => change({ prices: !prices }) }) : null, n ? el('button', { textContent: list ? 'Hide missing cards' : 'Show missing cards', onclick: () => change({ list: !list }) }) : null),
     el('p', { className: 'note', textContent: `This is what friends will see. It opens in any browser, without this app or an account.${without ? ` ${without} of your cards ${without === 1 ? 'shows' : 'show'} the official picture, because there is no photo yet or it came out too dark or too bright. To fix that, scan the page again in good light: the best photo of each card is kept.` : ''}` }), leftOut(),
-    n ? el('p', { className: 'note', textContent: list ? `It also lists the cards you are missing from ${lack.size < sets.length ? `${lack.size} of your ${sets.length} sets` : 'each of your sets'}, ${n.toLocaleString('en-CA')} in all, so that friends can offer them.` : 'The cards you are missing are not on it.' }) : null);
+    n ? el('p', { className: 'note', textContent: list ? `It also lists the cards you are missing from ${lack.size < sets.length ? `${lack.size} of your ${sets.length} sets` : 'each of your sets'}, ${n.toLocaleString('en-CA')} in all, so that friends can offer them.` : 'The cards you are missing are not on it.' }) : null,
+    el('div', { className: 'row foot' }, el('button', { textContent: 'Go back', onclick: () => dlg.close() }), again));
+  dlg.querySelector('.top').lastChild.remove(); // Close: “Go back” at the bottom, within reach of the thumb, stands in for it
   dlg.addEventListener('close', () => { URL.revokeObjectURL(pageAt); pageAt = null; }, { once: true });
+  backCloses();
 }
+// The phone's Back closes it too. Browsers do this for a dialog by themselves, but not any more after a tap into a page that is shown inside it, and then Back would leave the app. So
+// the dialog gets a step in the history of its own.
+let step = false;
+function backCloses() {
+  if (step) return; // it was only drawn anew
+  step = true; history.pushState({ dialog: true }, '');
+  dlg.addEventListener('close', () => { if (step) { step = false; history.back(); } }, { once: true });
+}
+addEventListener('popstate', () => { if (step) { step = false; dlg.close(); } });
 
 async function exportCsv() {
   const sets = new Map((await db.all('sets')).map(s => [s.code, s])), rows = [['Name', 'Set code', 'Set name', 'Collector number', 'Foil', 'Quantity', 'Scryfall ID', 'Price each (CAD)']];
