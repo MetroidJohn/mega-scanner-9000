@@ -75,11 +75,13 @@ function fresh() {
     el('h3', { textContent: 'For which game?' }), pick(Object.entries(D.FORMATS).map(([k, f]) => [k, f.name, f.about]), format, k => { format = k; }), el('button', { className: 'primary dkWide', textContent: 'Start building' }))];
 }
 const head = (title, ...more) => el('div', { className: 'dkHead' }, el('button', { className: 'home', textContent: 'Back', onclick: back }), el('h2', { textContent: title }), ...more);
+// The commanders in small, beside the name of the deck. A tap shows the card.
+const faces = d => el('span', { className: 'dkFaces' }, ...(d.format === 'commander' ? d.cards.filter(c => d.lead.includes(c.id) && c.img) : []).map(c => el('button', { ariaLabel: `Your commander, ${D.front(c)}`, onclick: () => card(d.id, c) }, el('img', { src: c.img, alt: '' }))));
 // ---------- one deck ----------
 function one(d) {
-  const box = el('div'), top = el('div'), draw = () => {
+  const box = el('div'), top = el('div'), crown = el('span'), draw = () => {
     d = byId(d.id); if (!d) return back(); const f = D.FORMATS[d.format], n = D.size(d), high = Math.max(1, ...D.curve(d)), lacking = d.cards.filter(c => !D.isBasic(c)).map(c => [c, Math.max(0, c.n - have(D.front(c)))]).filter(([, k]) => k), worth = d.cards.reduce((t, c) => t + (app.cad(c.usd) ?? 0) * c.n, 0), missing = lacking.reduce((t, [, k]) => t + k, 0);
-    top.replaceChildren(el('p', { className: 'dkSum' }, el('b', { textContent: f.size ? `${n} of ${f.size} cards` : many(n, 'card') }), ` ${f.name}, ${D.FROM[d.from].toLowerCase()}${worth ? `, worth about ${app.money(worth)}` : ''}`),
+    crown.replaceChildren(faces(d)); top.replaceChildren(el('p', { className: 'dkSum' }, el('b', { textContent: f.size ? `${n} of ${f.size} cards` : many(n, 'card') }), ` ${f.name}, ${D.FROM[d.from].toLowerCase()}${worth ? `, worth about ${app.money(worth)}` : ''}`),
       ...D.problems(d).map(t => el('p', { className: 'dkSay', textContent: t })), d.from === 'all' && missing && count.size ? el('p', { className: 'note', textContent: `${many(missing, 'card')} of it ${missing === 1 ? 'is' : 'are'} not in your collection yet, worth about ${app.money(lacking.reduce((t, [c, k]) => t + (app.cad(c.usd) ?? 0) * k, 0))}.` }) : '',
       n ? el('div', { className: 'dkCurve', role: 'img', ariaLabel: `Mana curve: ${D.curve(d).map((v, i) => `${v} for ${i}${i === 7 ? ' or more' : ''}`).join(', ')}` }, ...D.curve(d).map((v, i) => { const b = el('span', {}, el('small', { textContent: v || '' }), el('i'), el('small', { textContent: i === 7 ? '7+' : i })); b.children[1].style.height = `${v / high * 44}px`; return b; })) : '');
     box.replaceChildren(...D.groups(d).flatMap(([name, l]) => [el('h3', { textContent: `${name} (${l.reduce((t, c) => t + c.n, 0)})` }), ...l.map(c => row(d, c, undefined, draw))]));
@@ -90,7 +92,7 @@ function one(d) {
   const tools = el('div', { className: 'dkTools' }, el('button', { textContent: 'Name and kind', onclick: () => edit(d.id, draw) }), el('button', { textContent: 'Copy list', onclick: () => navigator.clipboard.writeText(D.asText(d)).then(() => app.toast('The list is copied. Other deck apps and many shops can read it.'), () => app.toast('Your browser does not allow copying here.')) }),
     el('button', { textContent: 'Make a copy', onclick: () => { const c = { ...D.newDeck(`${d.name} (copy)`, d.from, d.format), cards: d.cards, lead: d.lead }; if (keep([c, ...decks])) { history.replaceState({ ...history.state, deck: c.id }, ''); show(); app.toast('This is the copy.'); } } }), el('button', { textContent: 'Delete', onclick: () => app.show(`Delete ${d.name}?`, null, el('p', { textContent: 'The deck goes for good. Your cards stay in your collection.' }), el('div', { className: 'row' }, el('button', { className: 'primary', textContent: 'Delete the deck', onclick: () => { keep(decks.filter(o => o.id !== d.id)); app.close(); back(); } }), el('button', { textContent: 'Keep it', onclick: app.close }))) }));
   draw(); renew(d, draw);
-  return [head(d.name), top, el('button', { className: 'primary dkWide', textContent: '+ Add cards', onclick: () => step({ deck: d.id, view: 'add' }) }), box, el('h3', { textContent: 'Basic lands' }), lands, el('p', { className: 'note', textContent: 'Every change is saved by itself, and your decks are in the backup.' }), tools];
+  return [head(d.name, crown), top, el('button', { className: 'primary dkWide', textContent: '+ Add cards', onclick: () => step({ deck: d.id, view: 'add' }) }), box, el('h3', { textContent: 'Basic lands' }), lands, el('p', { className: 'note', textContent: 'Every change is saved by itself, and your decks are in the backup.' }), tools];
 }
 async function basic(name, c) {
   const l = (await basics()).find(x => x.name === name);
@@ -108,12 +110,12 @@ function edit(id, draw) {
 // ---------- looking for cards ----------
 const picture = c => (c.image_uris || c.card_faces?.[0]?.image_uris)?.small || '';
 function add(d) {
-  const colors = D.identity(d); if (filter?.deck !== d.id) filter = { deck: d.id, q: '', where: 'both', colors: colors == null ? '' : colors || 'C', kind: d.format === 'commander' && !d.lead.length ? 'lead' : '', legal: d.from === 'all' };
+  const colors = D.identity(d); if (filter?.deck !== d.id) filter = { deck: d.id, q: '', colors: colors == null ? '' : colors || 'C', kind: d.format === 'commander' && !d.lead.length ? 'lead' : '', legal: d.from === 'all' };
   const q = el('input', { type: 'search', value: filter.q, placeholder: 'Name, or words from the card text', ariaLabel: 'Search for cards', enterKeyHint: 'search', autocomplete: 'off' }), say = el('p', { className: 'note', role: 'status' }), box = el('div'), sum = el('b'), total = () => { const now = byId(d.id), f = D.FORMATS[now.format]; sum.textContent = f.size ? `${D.size(now)} of ${f.size}` : many(D.size(now), 'card'); };
   let turn = 0, timer = 0, shown = 0;
   const put = (l, more) => { shown += l.length; box.append(...l.map(([c, f]) => row(byId(d.id), c, f, total))); if (more) box.append(more); };
   async function go() {
-    const now = ++turn, asked = D.query({ q: filter.q, raw: isSearch(filter.q), where: filter.where, colors: filter.colors, kind: filter.kind, legal: filter.legal && D.FORMATS[d.format].letter ? d.format : '' }); shown = 0; box.replaceChildren();
+    const now = ++turn, asked = D.query({ q: filter.q, raw: isSearch(filter.q), colors: filter.colors, kind: filter.kind, legal: filter.legal && D.FORMATS[d.format].letter ? d.format : '' }); shown = 0; box.replaceChildren();
     if (d.from === 'mine') {
       const own = [...(await owned()).values()].map(o => o.card), names = new Set(own.map(D.front)), free = new Set((await basics()).filter(l => !names.has(l.name))), list = [...own, ...free]; if (now !== turn) return; say.textContent = 'Looking\u2026';
       const r = await look(asked, list, app.own, (n, of) => { if (now === turn) say.textContent = `Getting the texts of your cards, ${n} of ${of}\u2026`; }); if (now !== turn) return;
@@ -131,12 +133,11 @@ function add(d) {
     }; await part(`${asked} game:paper`, 'edhrec');
   }
   const soon = ms => { clearTimeout(timer); turn++; timer = setTimeout(go, ms); }; q.oninput = () => { filter.q = q.value; soon(d.from === 'mine' ? 350 : 650); }; q.onkeydown = e => { if (e.key === 'Enter') { q.blur(); soon(0); } };
-  const segment = el('div', { className: 'filter', role: 'group', ariaLabel: 'Where to look' }, ...Object.entries({ both: 'Both', name: 'Name', text: 'Card text' }).map(([k, t]) => el('button', { textContent: t, className: k === filter.where ? 'on' : '', onclick: e => { filter.where = k; for (const b of segment.children) b.classList.toggle('on', b === e.target); if (filter.q) soon(0); } })));
   const pips = el('div', { className: 'dkPips', role: 'group', ariaLabel: 'Colors' }, ...Object.entries(WUBRG).map(([k, t]) => { const b = el('button', { ariaLabel: t, ariaPressed: String(filter.colors.includes(k)), onclick: () => { filter.colors = filter.colors.includes(k) ? filter.colors.replace(k, '') : filter.colors + k; b.ariaPressed = String(filter.colors.includes(k)); soon(200); } }, sign(k)); return b; }));
   const kind = el('select', { ariaLabel: 'Kind of card', onchange: () => { filter.kind = kind.value; soon(0); } }, ...Object.entries(D.KINDS).map(([k, t]) => el('option', { value: k, textContent: t, selected: k === filter.kind })));
   const legal = D.FORMATS[d.format].letter ? el('label', { className: 'dkLegal' }, el('input', { type: 'checkbox', checked: filter.legal, onchange: e => { filter.legal = e.target.checked; soon(0); } }), `Only what is legal in ${D.FORMATS[d.format].name}`) : null;
   total(); soon(0);
-  return [head(d.name, sum), el('div', { className: 'dkFind' }, q, el('div', { className: 'dkBar' }, segment, kind), pips, legal), say, box];
+  return [head(d.name, faces(d), sum), el('div', { className: 'dkFind' }, q, el('div', { className: 'dkBar' }, pips, kind), legal), say, box];
 }
 
 // Draws the screen that the history says.
