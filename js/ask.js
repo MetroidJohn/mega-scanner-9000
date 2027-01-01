@@ -30,6 +30,17 @@ export async function search(q, how, retries, limit, most = Infinity) {
   }
   return cards;
 }
+// A search in the whole game, one page of up to 175 cards: { cards, total, next, notes }. what: the search, or the `next` of the page before.
+export async function askCards(what, order = 'name') {
+  const url = what.startsWith(API) ? what : `${API}/cards/search?q=${encodeURIComponent(what)}&unique=cards&order=${order}`, sorry = 'Could not reach Scryfall. Check your connection and try again.';
+  await myTurn(); let r; const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 15e3);
+  try { r = await fetch(url, { signal: stop.signal }); } catch { throw new Error(sorry); } finally { clearTimeout(timer); }
+  if (r.status === 429) { shutOut(); throw new Error('Scryfall needs a short break. Try again in half a minute.'); }
+  const v = await r.json().catch(() => null), notes = v?.warnings || [];
+  if (r.ok && v) return { cards: v.data, total: v.total_cards, next: v.has_more ? v.next_page : null, notes };
+  if (r.status === 404 || r.status === 400) return { cards: [], total: 0, next: null, notes: r.status === 400 && v?.details ? [v.details, ...notes] : notes };
+  throw new Error(sorry);
+}
 // Any cards, which Scryfall answers 75 at a time. list: { id } or { set, collector_number } of each. lot: gets what Scryfall says about the next ones,
 // and how many were asked for so far. The next ones wait until it is through.
 export async function anyCards(list, lot) {

@@ -149,8 +149,8 @@ progress { width:100%; accent-color:var(--go); }
 /* The menu: what the app opens with. One big button for each tool, two in a row where there is room. */
 .home { flex:none; margin:-5px 0; padding:2px 14px 2px 11px; font-size:14px; } .home::before { content:'\2039'; content:'\2039' / ''; margin-right:6px; font-size:20px; line-height:1; }
 .menu { display:grid; grid-template-columns:1fr 1fr; gap:14px; max-width:620px; min-height:58dvh; margin:0 auto; padding:20px 12px; align-content:center; } .menu[hidden] { display:none; }
-.tool { display:grid; justify-items:center; gap:6px; padding:22px 18px 20px; border:2px solid var(--go); border-radius:24px; } .tool svg { width:96px; height:96px; } .tool b { font-size:34px; line-height:1.15; } .tool small { color:var(--dim); font-size:15px; } .tool:active { scale:.98; } .tool:first-child { grid-column:1/-1; } .tool:not(:first-child) { align-content:start; padding:18px 8px; } .tool:not(:first-child) b { font-size:min(24px,5.9vw); } .tool:not(:first-child) small { font-size:13px; }
-@media (min-width:600px) { .menu { grid-template-columns:repeat(3,1fr); max-width:760px; } .tool,.tool:not(:first-child) { grid-column:auto!important; align-content:center; padding:22px 10px 20px; } .menu .tool b { font-size:26px; } }
+.tool { display:grid; justify-items:center; gap:6px; padding:22px 18px 20px; border:2px solid var(--go); border-radius:24px; } .tool svg { width:96px; height:96px; } .tool b { font-size:34px; line-height:1.15; } .tool small { color:var(--dim); font-size:15px; } .tool:active { scale:.98; } .tool { align-content:start; padding:20px 8px 16px; } .tool b { font-size:min(24px,5.9vw); } .tool small { font-size:13px; }
+@media (min-width:600px) { .menu { grid-template-columns:repeat(4,1fr); max-width:900px; } }
 /* The shops are a part of their own */
-.inShops header>:is(.set,nav) { display:none; } .part { margin:4px 2px 12px; font-size:22px; }
+body:is(.inShops,.inDecks) header>:is(.set,nav) { display:none; } .part { margin:4px 2px 12px; font-size:22px; }
 .atMenu header { justify-content:center; text-align:center; } .atMenu header h1 { flex:1 1 100%; font-size:min(24px,6.4vw); } .atMenu header>:is(.home,.set,nav),.atMenu>main:not(.menu),.atMenu .picks { display:none; }

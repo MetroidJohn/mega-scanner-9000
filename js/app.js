@@ -28,6 +28,8 @@ import * as shelf from './folders.js';
 import * as past from './history.js';
 import { graph } from './graph.js';
 import * as life from './life.js';
+import * as builder from './decks.js';
+import { join as joinDecks } from './deck.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
@@ -1558,7 +1560,7 @@ function openBackup() {
     el('p', { className: 'note', textContent: `This is version ${VERSION} of the app. It updates by itself.` }));
 }
 const makeBackup = button => busily(button, async say => {
-  const data = await allData(), made = Date.now(), file = new File([await saveBackup({ ...data, folders, open: set?.code, shapes: Object.fromEntries(data.sets.map(s => [s.code, read('grid:' + s.code)]).filter(([, g]) => g)) },
+  const data = await allData(), made = Date.now(), file = new File([await saveBackup({ ...data, folders, decks: builder.all(), open: set?.code, shapes: Object.fromEntries(data.sets.map(s => [s.code, read('grid:' + s.code)]).filter(([, g]) => g)) },
     { made, day: day(made), address: new URL('.', location).href, progress: (n, all) => say(`Page ${n} of ${all}\u2026`) })], `My Magic backup ${today()}.html`, { type: 'text/html' });
   const kept = () => { save('backup', { at: made, cards: data.owned.length, pages: data.scans.length }); drawBackup(); }, send = { files: [file], title: 'My Magic backup' };
   const keep = note => {
@@ -1593,6 +1595,7 @@ async function takeIn(saved, replace) {
   await db.change({ sets, scans: [...pages, ...out], owned: cards }, replace ? ['owned'] : [], replace ? { scans: here.scans.map(s => s.id) } : {});
   for (const [code, g] of Object.entries(saved.shapes)) if (replace || !read('grid:' + code)) save('grid:' + code, g);
   keepFolders(replace ? saved.folders || [] : shelf.join(folders, saved.folders || []));
+  builder.setAll(replace ? saved.decks || [] : joinDecks(builder.all(), saved.decks || []));
   await reload();
   const code = !set || replace ? saved.open : set.code, open = code === ANY ? anySet : await db.get('sets', code);
   if (open && !open.part) await useSet(open);
@@ -1656,7 +1659,7 @@ function offerMove(old, back = null) {
 // The app becomes empty, as on a new phone, and the backup is loaded into it. Nothing is deleted for that: the real cards stay
 // in their own database (see store.js), and the app goes back to it afterwards. Scanning is off meanwhile, because what is
 // scanned into a test would be lost.
-const { testing } = db, ownSetting = k => k === 'set' || k === 'backup' || k === 'folders' || k.startsWith('grid:');
+const { testing } = db, ownSetting = k => k === 'set' || k === 'backup' || k === 'folders' || k === 'decks' || k.startsWith('grid:');
 function askErase() {
   const last = lastBackup(), n = last && newCards(last), make = el('button', { className: last ? '' : 'primary', textContent: 'Make a backup', onclick: () => makeBackup(make) });
   if (!last) return show('Make a backup first', openBackup, el('p', { textContent: 'Then you can erase the app and load the backup, to see if everything comes back.' }), el('div', { className: 'row' }, make));
@@ -1883,17 +1886,19 @@ $('filter').onclick = e => { if (!e.target.dataset.f) return; filter = e.target.
 // again. Loading the page anew, as an update does, stays where you were.
 const INSIDE = 'mega:inside', memory = (() => { try { return sessionStorage; } catch { return null; } })(), atMenu = () => document.body.classList.contains('atMenu');
 let enter, part = 'scan'; const entered = new Promise(ok => { enter = ok; }); // questions like "Choose a set" wait for it
-// where: 'scan', the scanner with your collection, or 'shops', Shop Search.
+// where: 'scan', the scanner with your collection, 'shops', Shop Search, or 'decks', the Deck Builder.
 function goIn(where, step = true) {
-  part = where; document.body.classList.remove('atMenu'); document.body.classList.toggle('inShops', where === 'shops'); $('menu').hidden = true; memory?.setItem(INSIDE, where); if (step) history.pushState({ inside: where }, ''); scrollTo(0, 0);
-  if (where === 'shops') { $('scan').hidden = $('cards').hidden = true; $('boxes').hidden = false; drawPicks(); openBoxes(); } else { $('boxes').hidden = true; document.querySelector('nav .on').click(); enter(); }
+  part = where; document.body.classList.remove('atMenu'); for (const [k, c] of [['shops', 'inShops'], ['decks', 'inDecks']]) document.body.classList.toggle(c, where === k); $('menu').hidden = true; memory?.setItem(INSIDE, where); if (step) history.pushState({ inside: where, depth: 1 }, ''); scrollTo(0, 0); $('decks').hidden = where !== 'decks'; $('boxes').hidden = where !== 'shops';
+  if (where !== 'scan') { $('scan').hidden = $('cards').hidden = true; drawPicks(); where === 'shops' ? openBoxes() : builder.open(); } else { document.querySelector('nav .on').click(); enter(); }
 }
-function goOut() { if (cameraOn()) $('camStop').click(); if (dlg.open) dlg.close(); document.body.classList.add('atMenu'); document.body.classList.remove('inShops'); $('menu').hidden = false; memory?.removeItem(INSIDE); scrollTo(0, 0); }
-$('toScan').onclick = () => goIn('scan'); $('toShops').onclick = () => goIn('shops'); $('toLife').onclick = life.open;
-$('home').onclick = () => history.state?.inside ? history.back() : goOut();
-addEventListener('popstate', () => { const to = history.state?.inside, now = to || history.state?.dialog; if (!now && !atMenu()) goOut(); else if (to && (atMenu() || to !== part)) goIn(to, false); });
+function goOut() { if (cameraOn()) $('camStop').click(); if (dlg.open) dlg.close(); document.body.classList.add('atMenu'); document.body.classList.remove('inShops', 'inDecks'); $('menu').hidden = false; memory?.removeItem(INSIDE); scrollTo(0, 0); }
+$('toScan').onclick = () => goIn('scan'); $('toShops').onclick = () => goIn('shops'); $('toDecks').onclick = () => goIn('decks'); $('toLife').onclick = life.open;
+$('home').onclick = () => history.state?.inside ? history.go(-(history.state.depth || 1)) : goOut();
+addEventListener('popstate', () => { const to = history.state?.inside, now = to || history.state?.dialog; if (!now && !atMenu()) goOut(); else if (to && (atMenu() || to !== part)) goIn(to, false); else if (to === 'decks') builder.show(); });
 life.start();
-if (memory?.getItem(INSIDE) && !life.isOpen()) goIn(memory.getItem(INSIDE) === 'shops' ? 'shops' : 'scan', !history.state?.inside && !history.state?.dialog);
+// What the Deck Builder needs of the rest: your cards and their prices, and the window
+builder.start({ mine: async () => { await loadLibrary(); return library.sets.flatMap(s => s.cards.filter(total).map(card => ({ card, n: total(card) }))); }, usd: c => mineOf(c).usd ?? cheapest(usdOf(c)), own: mineOf, rate: () => rate, freshRate, cad, money, prices: fetchCardPrices, show, close: () => dlg.close(), toast });
+if (memory?.getItem(INSIDE) && !life.isOpen()) goIn(['shops', 'decks'].find(k => k === memory.getItem(INSIDE)) || 'scan', !history.state?.inside && !history.state?.dialog);
 
 (async () => {
   owned = new Map((await db.all('owned')).map(o => [o.id, o]));
