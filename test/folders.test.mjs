@@ -19,3 +19,13 @@ test('folders of a backup', () => {
 });
 test('what was saved is checked', () => { assert.deepEqual(clean(null), []); assert.deepEqual(clean([{ id: 1, name: ' A ', cards: ['x', 'x', 5] }, { name: 'no id', cards: [] }, { id: '2', name: '', cards: [] }, { id: '3', name: 'B' }, null]), [{ id: '1', name: 'A', cards: ['x'] }]); });
 test('a card that is not yours any more leaves every folder', () => { const list = [{ id: '1', name: 'A', cards: ['a', 'b', 'c'] }, { id: '2', name: 'B', cards: ['c'] }, { id: '3', name: 'C', cards: ['x'] }], left = leave(list, ['c', 'a', 'q']); assert.equal(say(left), 'A: b | B:  | C: x'); assert.equal(left[2], list[2], 'untouched ones stay as they are'); });
+test('what is scanned into a folder', async () => {
+  const { sortIn } = await import('../js/folders.js'), f = (cards, id = 'f') => ({ id, name: id, cards }), sure = card => ({ status: 'sure', card }), idOf = x => x.card, inside = l => l[0].cards;
+  const page = { to: 'f', slots: [sure('a'), sure('b'), { status: 'check', card: 'c' }, { status: 'empty' }] }; let l = sortIn([f(['b', 'z']), f([], 'g')], page, idOf);
+  assert.deepEqual([...inside(l)].sort(), ['a', 'b', 'z']); assert.deepEqual(l[1].cards, []);
+  page.slots[2].status = 'sure'; l = sortIn(l, page, idOf); assert.ok(inside(l).includes('c'), 'told later');
+  l = [f(inside(l).filter(c => c !== 'a'))]; assert.ok(!inside(sortIn(l, page, idOf)).includes('a'), 'taken out by hand: stays out');
+  page.slots[2].card = 'd'; page.slots[1].card = 'e'; l = sortIn(l, page, idOf); assert.deepEqual([...inside(l)].sort(), ['b', 'd', 'e', 'z'], 'the wrong card goes again, but not one that was there before');
+  const other = { to: 'f', slots: [{ ...sure('d'), filed: 'd' }] }; page.slots[2].status = 'empty'; assert.ok(inside(sortIn(l, page, idOf, [page, other])).includes('d'), 'another page put it there too');
+  assert.equal(sortIn(l, { to: 'gone', slots: [sure('x')] }, idOf), l); assert.equal(sortIn(l, { slots: [sure('x')] }, idOf), l);
+});

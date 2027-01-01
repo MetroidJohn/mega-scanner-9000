@@ -24,6 +24,23 @@ export const leave = (list, cards) => { const gone = new Set(cards); return list
 export const holding = (list, card) => list.filter(f => f.cards.includes(card));
 // The app found out that a card is of another printing: it keeps its place in every folder.
 export const follow = (list, from, to) => list.map(f => !f.cards.includes(from) ? f : { ...f, cards: [...new Set(f.cards.map(c => c === from ? to : c))] });
+// A page scanned with "To Folder" on, which has the folder's id as `to`: all cards that are sure on it are put there, also those you only tell later. Each
+// pocket remembers which card that was (`filed`), so one that you take out of the folder does not come back, and whether the folder got it from there
+// (`brought`): then it goes again if it was the wrong card, unless another pocket of `others` put it there as well. idOf: the card in a pocket.
+export function sortIn(list, page, idOf, others = []) {
+  if (!list.some(f => f.id === page.to)) return list;
+  const pockets = [page, ...others.filter(o => o !== page && o.to === page.to)].flatMap(o => o.slots);
+  for (const x of page.slots) {
+    const id = (x.status === 'sure' && idOf(x)) || null, was = x.filed || null, brought = x.brought;
+    if (id === was) continue;
+    delete x.filed; delete x.brought;
+    if (was && brought && !pockets.some(o => o.filed === was)) list = takeOut(list, page.to, [was]);
+    if (!id) continue;
+    x.filed = id; x.brought = !list.find(f => f.id === page.to).cards.includes(id);
+    if (x.brought) list = add(list, page.to, [id]);
+  }
+  return list;
+}
 // Two lists become one, for example with those from a backup: folders of the same name are one, the others come after yours.
 export const join = (mine, theirs) => theirs.reduce((list, f) => {
   const there = named(list, f.name), all = o => ({ ...o, cards: [...new Set([...o.cards, ...f.cards])] });

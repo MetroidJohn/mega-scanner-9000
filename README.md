@@ -4,6 +4,8 @@ Lay your Magic: The Gathering cards on the table or open your binder, hold your 
 
 ## Using it
 
+The app opens with a menu. "Scan" leads to everything below, and "Menu" at the top, or the phone's Back, leads out again. Other tools will get their own buttons there.
+
 1. Open the link on your phone. "Install" puts the app on your home screen.
 2. Choose "Any set". The app gets a small fingerprint of every Magic card, about 12 MB, once. After that it also recognizes cards without internet.
 3. Choose how to scan:
@@ -34,6 +36,7 @@ Hold the phone flat above the page. Tilt it slightly if there is glare, and turn
 - On pages without a set, every pocket counts as a copy of its own, and so does every card of the auto scanner. The same page scanned again is not counted again. A card of the next page that shows through an empty pocket counts once.
 - Foils cannot be told apart reliably from a photo, so cards are saved as regular unless they only exist in foil.
 - The same picture often came out in several sets. The app compares the set symbol and the line at the bottom with the official pictures. Where that is not clear, it says so, and you can tap the card to choose. Cards of The List are the same as the original but for a small white symbol in the bottom left corner. The app looks for it, because they can cost several times as much, or less.
+- "To Folder", beside "To Collection", asks which folder, and from then on what you scan goes in there and into the collection. Cards that you only confirm or correct later follow. One that you take out of the folder does not come back by itself (`sortIn` in `js/folders.js`).
 - The sound button in the corner of the camera view goes from a normal ping to off to MetroidJohn's voice, which says what a card is worth: "Eh?!" below $1, "Well hello" up to $5, "Hold up now" up to $10, "Holy smokes!" up to $25, "Katching!" up to $50, and above that "Ding dong pookie, ding dong!" A page gets one, for its most valuable card. Without the files in `sounds/` there is no such choice (`js/signal.js`).
 - With any sound, the price shows for a moment at the bottom when you scan, in the color of the same six levels: red, blue, bronze, silver, rainbow, gold.
 - The button next to it is for the little show of every scanned card. A tiny copy of it joins the others: red floats and drops, blue hops, bronze spins, silver folds into a paper plane, rainbow bounces with sparkles, and for gold a chest bursts open (`js/tricks.js`). It stays off on phones that are set to reduce motion, until you switch it on.

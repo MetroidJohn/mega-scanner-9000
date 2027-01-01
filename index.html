@@ -15,13 +15,17 @@
 <link rel="icon" href="icon.svg"><link rel="apple-touch-icon" href="icon.png">
 <link rel="stylesheet" href="css/style.css"><link rel="stylesheet" href="css/tricks.css">
 </head>
-<body>
+<body class="atMenu">
 <header>
   <h1 class="name">MetroidJohn <b>Mega Scanner</b></h1>
+  <button id="home" class="home">Menu</button>
   <p id="install" class="install" hidden><span>Put this app on your home screen</span><button>Install</button></p>
   <button id="setBtn" class="set">Choose a set</button>
   <nav><button data-tab="scan" class="on">Scan</button><button data-tab="cards">My Collection</button><button data-tab="boxes">Shop Search</button></nav>
 </header>
+<main id="menu" class="menu">
+  <button id="toScan" class="tool"><svg viewBox="0 0 64 64" aria-hidden="true"><g fill="currentColor"><rect x="14" y="8" width="10" height="14" rx="1.5"/><rect x="27" y="8" width="10" height="14" rx="1.5"/><rect x="40" y="8" width="10" height="14" rx="1.5"/><rect x="14" y="25" width="10" height="14" rx="1.5"/><rect x="40" y="25" width="10" height="14" rx="1.5"/><rect x="14" y="42" width="10" height="14" rx="1.5"/><rect x="27" y="42" width="10" height="14" rx="1.5"/><rect x="40" y="42" width="10" height="14" rx="1.5"/></g><path d="M6 32h52" stroke="#ff4a2b" stroke-width="4" stroke-linecap="round"/><circle cx="32" cy="32" r="10" fill="#c01414" stroke="currentColor" stroke-width="2.5"/><circle cx="32" cy="32" r="3.5" fill="#ffc93a"/></svg><b>Scan</b><small>Your cards, your collection and the shops</small></button>
+</main>
 <main id="scan">
   <div id="cam" class="cam">
     <video id="video" playsinline muted hidden></video>
@@ -32,6 +36,7 @@
   <div class="shape">
     <div class="filter" id="layout" role="group" aria-label="What to scan"><button data-g="auto" aria-label="Auto scanner: all cards on the table">Auto</button><button data-g="3,3" class="on" aria-label="Binder page, 3 by 3">3 × 3</button><button data-g="1,1" aria-label="Single card">Single</button></div>
     <button id="collect" class="switch" role="switch" aria-checked="false">To Collection</button>
+    <button id="toFolder" class="switch" role="switch" aria-checked="false"><span>To Folder</span><small hidden></small></button>
   </div>
   <div class="controls">
     <button id="pick" disabled>From photos</button>
