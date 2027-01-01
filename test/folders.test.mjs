@@ -1,7 +1,7 @@
 // node --test test/folders.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clean, tidy, make, named, rename, remove, add, takeOut, leave, holding, follow, join, differing } from '../js/folders.js';
+import { clean, tidy, make, named, rename, remove, add, takeOut, leave, holding, follow, join, differing, know } from '../js/folders.js';
 
 const say = list => list.map(f => `${f.name}: ${f.cards.join(' ')}`).join(' | ');
 test('making, filling and naming folders', () => {
@@ -28,4 +28,10 @@ test('what is scanned into a folder', async () => {
   page.slots[2].card = 'd'; page.slots[1].card = 'e'; l = sortIn(l, page, idOf); assert.deepEqual([...inside(l)].sort(), ['b', 'd', 'e', 'z'], 'the wrong card goes again, but not one that was there before');
   const other = { to: 'f', slots: [{ ...sure('d'), filed: 'd' }] }; page.slots[2].status = 'empty'; assert.ok(inside(sortIn(l, page, idOf, [page, other])).includes('d'), 'another page put it there too');
   assert.equal(sortIn(l, { to: 'gone', slots: [sure('x')] }, idOf), l); assert.equal(sortIn(l, { slots: [sure('x')] }, idOf), l);
+});
+test('cards in a folder that are not yours', () => {
+  const card = (id, more) => ({ id, name: `Card ${id}`, set: 'iko', sn: 'Ikoria', num: '1', finishes: ['nonfoil'], ...more }); let l = know(add([{ id: 'f', name: 'F', cards: ['a'] }], 'f', ['b', 'c']), 'f', [card('b', { fp: 'not kept' }), card('c'), card('z')]);
+  assert.deepEqual(Object.keys(l[0].info), ['b', 'c'], 'only what is in the folder'); assert.equal(l[0].info.b.fp, undefined); assert.deepEqual(clean(JSON.parse(JSON.stringify(l))), l, 'stays the same when saved'); assert.deepEqual(clean([{ id: 'f', name: 'F', cards: ['a'], info: { a: { id: 'b' }, x: 1 } }]), [{ id: 'f', name: 'F', cards: ['a'] }], 'nothing that does not fit');
+  assert.deepEqual(Object.keys(takeOut(l, 'f', ['b'])[0].info), ['c']); assert.equal(leave(l, ['b', 'c'])[0].info, undefined); l = follow(l, 'b', 'd', card('d')); assert.deepEqual(l[0].cards, ['d', 'c', 'a'].sort((x, y) => l[0].cards.indexOf(x) - l[0].cards.indexOf(y))); assert.equal(l[0].info.d.name, 'Card d'); assert.equal(l[0].info.b, undefined);
+  assert.deepEqual(Object.keys(join([{ id: '1', name: 'f', cards: ['a'] }], l)[0].info).sort(), ['c', 'd'], 'also out of a backup');
 });
