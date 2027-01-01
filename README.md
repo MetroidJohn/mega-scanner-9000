@@ -4,7 +4,7 @@ Lay your Magic: The Gathering cards on the table or open your binder, hold your 
 
 ## Using it
 
-The app opens with a menu. "Scan" leads to everything below, and "Menu" at the top, or the phone's Back, leads out again. "Life counter" is for the game itself: Commander with 40 life for 2 to 6 players, or 1v1 with 20. It always lies on its long edge, and the players across can read their side. A tap counts one, holding counts ten at a time. The small row under each number opens commander damage from every opponent, which comes off the life too, and poison. 21 from one commander, 10 poison or no life left: out. A tap on a player's name changes it. "Names, play mats" in the middle menu also puts pictures from the phone behind the fields; they stay on the phone and are in no backup. A game goes on where it was after the app was closed (`js/life.js`, `js/lifegame.js`, `js/mats.js`).
+The app opens with a menu. "Scan" leads to the scanner and your collection, "Shop Search" to the shops, and "Menu" at the top, or the phone's Back, leads out again. "Life counter" is for the game itself: Commander with 40 life for 2 to 6 players, or 1v1 with 20. It always lies on its long edge, and the players across can read their side. A tap counts one, holding counts ten at a time. The small row under each number opens commander damage from every opponent, which comes off the life too, and poison. 21 from one commander, 10 poison or no life left: out. A tap on a player's name changes it. "Names, play mats" in the middle menu also puts pictures from the phone behind the fields; they stay on the phone and are in no backup. A game goes on where it was after the app was closed (`js/life.js`, `js/lifegame.js`, `js/mats.js`).
 
 1. Open the link on your phone. "Install" puts the app on your home screen.
 2. Choose "Any set". The app gets a small fingerprint of every Magic card, about 12 MB, once. After that it also recognizes cards without internet.
@@ -24,7 +24,7 @@ Selected cards can also be removed, for example because you traded them away. Al
 
 If your binder is sorted by number, you can also open its set. Then the app shows which cards are missing, and where to get them.
 
-Open any card, and below its graph you see which of eleven Canadian shops have that very printing in stock, live, the cheapest with shipping to Ontario first. The tab Shop Search does the same for any card by its name, and finds the cheapest booster boxes and Commander decks.
+Open any card, and below its graph you see which of eleven Canadian shops have that very printing in stock, live, the cheapest with shipping to Ontario first. Shop Search, a part of its own on the menu, does the same for any card by its name, and finds the cheapest booster boxes and Commander decks.
 
 Hold the phone flat above the page. Tilt it slightly if there is glare, and turn on the flashlight if the phone's shadow falls on the page. For "Auto", 25 to 40 cm above the cards is best, not tilted by more than about 30 degrees. Cards that are half covered are captured as soon as they lie free, and those at the edge of the screen once most of them is in the picture.
 

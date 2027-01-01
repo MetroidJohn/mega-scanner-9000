@@ -27,3 +27,7 @@ test('names', () => {
   const n = ['  Jin   Gitaxias ', '', undefined, 'A very long name indeed', '\u{1F409}\u{1F409} Dragon']; assert.deepEqual(n.map((_, i) => called(n, i)), ['Jin Gitaxias', 'Player 2', 'Player 3', 'A very long na', '\u{1F409}\u{1F409} Dragon']);
   assert.deepEqual([brief(n, 0), brief(n, 1), brief(n, 4)], ['Jin', 'P2', '\u{1F409}\u{1F409}']); assert.equal(called(null, 5), 'Player 6'); assert.equal(tidy('   '), '');
 });
+test('the styles of the life counter stay inside it', async () => {
+  const fs = await import('node:fs'), css = fs.readFileSync(new URL('../css/life.css', import.meta.url), 'utf8').replace(/\/\*[^]*?\*\//g, '');
+  const loose = [...css.matchAll(/(?:^|[{}])\s*([^{}@]+)\{/g)].map(m => m[1].trim()).filter(s => s && !/^(:where\(#life\) |#life|\.inLife|\.naming)/.test(s)); assert.deepEqual(loose, []);
+});
