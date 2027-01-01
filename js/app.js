@@ -1933,8 +1933,22 @@ $('toScan').onclick = () => goIn('scan'); $('toShops').onclick = () => goIn('sho
 $('home').onclick = () => history.state?.inside ? history.go(-(history.state.depth || 1)) : goOut();
 addEventListener('popstate', () => { const to = history.state?.inside, now = to || history.state?.dialog; if (!now && !atMenu()) goOut(); else if (to && (atMenu() || to !== part)) goIn(to, false); else if (to === 'decks') builder.show(); });
 life.start();
+// Your own photo of a card, from its place (see placesIn), as an address for a picture, or null. Those of one page are cut out together, one page at a time, and only once.
+const cutouts = new Map(), toCut = new Map(); let cutting = null;
+const photoOf = ({ s, i }) => {
+  const key = [s.id, i, s.slots[i].shot?.size, s.photo?.size].join(); if (!cutouts.has(key)) cutouts.set(key, new Promise(ok => { toCut.set(s, [...toCut.get(s) || [], [i, ok]]); }));
+  cutting ||= (async () => {
+    await new Promise(ok => setTimeout(ok, 30));
+    while (toCut.size) {
+      const [page, l] = [...toCut][0]; toCut.delete(page);
+      try { const cut = await crops(page, l.map(([at]) => at)); for (const [at, ok] of l) ok(await new Promise(got => cut(at, 300).toBlob(b => got(b && URL.createObjectURL(b)), 'image/jpeg', .85))); cut.done(); } catch { for (const [, ok] of l) ok(null); }
+    }
+    cutting = null;
+  })();
+  return cutouts.get(key);
+};
 // What the Deck Builder needs of the rest: your cards and their prices, and the window
-builder.start({ mine: async () => { await loadLibrary(); return library.sets.flatMap(s => s.cards.filter(total).map(card => ({ card, n: total(card) }))); }, usd: c => mineOf(c).usd ?? cheapest(usdOf(c)), own: mineOf, rate: () => rate, freshRate, cad, money, prices: fetchCardPrices, show, close: () => dlg.close(), toast, changed: drawCollect }); drawCollect();
+builder.start({ mine: async () => { await loadLibrary(); return library.sets.flatMap(s => s.cards.filter(total).map(card => { const place = library.places.get(card.id); return { card, n: total(card), place: place?.s ? place : null }; })); }, usd: c => mineOf(c).usd ?? cheapest(usdOf(c)), own: mineOf, rate: () => rate, freshRate, cad, money, prices: fetchCardPrices, show, close: () => dlg.close(), toast, changed: drawCollect, photo: photoOf }); drawCollect();
 if (memory?.getItem(INSIDE) && !life.isOpen()) goIn(['shops', 'decks'].find(k => k === memory.getItem(INSIDE)) || 'scan', !history.state?.inside && !history.state?.dialog);
 
 (async () => {

@@ -12,8 +12,8 @@ const $ = id => document.getElementById(id), DAY = 864e5, WUBRG = { W: 'White', 
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.flat().filter(k => k != null)); return e; }, many = (n, what) => `${n.toLocaleString('en-CA')} ${what}${n === 1 ? '' : 's'}`;
 // app: what the rest of the app lends it: { mine(), usd(card), own(card), rate(), cad(usd), money(v), prices(ids), show, close, toast }
 let app, root, decks = [], mine = null, filter = null; const seen = new Map(); // seen: id -> what is known of a card that was shown
-// One of each of your cards, by name: { card, n }, with n copies in all printings. Read anew each time the builder is opened.
-const owned = () => mine ||= app.mine().then(l => { const m = new Map(); for (const { card, n } of l) { const k = D.front(card), o = m.get(k); if (o) o.n += n; else m.set(k, { card, n }); } return m; });
+// One of each of your cards, by name: { card, n }, with n copies in all printings, and `place`, where the best photo of it is. Read anew each time the builder is opened.
+const owned = () => mine ||= app.mine().then(l => { const m = new Map(); for (const { card, n, place } of l) { const k = D.front(card), o = m.get(k); if (!o) m.set(k, { card, n, place }); else { o.n += n; if (place && !(o.place?.q >= place.q)) o.place = place; } } return m; });
 let count = new Map(); const have = name => count.get(name)?.n || 0;
 
 // Basic lands are there for everybody, scanned or not, also Wastes and the snow-covered ones: [{ id, name, num, img, type }]. Scryfall is asked for them once.
@@ -36,6 +36,12 @@ const sign = s => { const t = s.replace('/', '').toUpperCase(), c = /^[WUBRGC]$/
 const cost = c => el('span', { className: 'dkCost' }, ...signs((c.cost || '').split(' // ')[0]).map(p => p.sign ? sign(p.sign) : null));
 const words = text => el('p', { className: 'dkText' }, ...String(text || '').split('\n').flatMap((l, i) => [i ? el('br') : null, ...signs(l).map(p => p.sign ? sign(p.sign) : p)]));
 const textOf = f => f ? f.faces.map(x => x.text).filter(Boolean).join('\n//\n') : '';
+// Your own photo of a card beside the official picture, where there is one. Photos are only cut out of their pages once they come into view.
+const eye = new IntersectionObserver(l => { for (const e of l) if (e.isIntersecting) { eye.unobserve(e.target); e.target.load(); } }, { rootMargin: '300px' });
+function own(c) {
+  const place = count.get(D.front(c))?.place; if (!place) return null;
+  const img = el('img', { className: 'dkMine', alt: 'Your card' }); img.load = () => app.photo(place).then(url => { if (url) img.src = url; else img.remove(); }); return img;
+}
 // - 2 +, for one card in a deck. after: when it has changed.
 function stepper(id, c, after) {
   const out = el('output'), box = el('span', { className: 'dkStep' }), less = el('button', { textContent: '\u2212', ariaLabel: `One ${D.front(c)} less` }), more = el('button', { textContent: '+', ariaLabel: `One more ${D.front(c)}` });
@@ -47,8 +53,9 @@ const owns = (d, c) => { if (D.isBasic(c)) return 'Always available'; const n = 
 function row(d, c, f, after) {
   // What a card of your own is worth stands large beside its picture; of the others the price is only in the small line
   const mine = !D.isBasic(c) && have(D.front(c)) > 0, n = D.inside(d, c)?.n || 0, each = app.money(app.cad(c.usd));
-  const info = el('button', { className: 'dkCard', onclick: () => card(d.id, c, after) }, c.img ? el('img', { src: c.img, alt: '', loading: 'lazy' }) : el('span', { className: 'dkNone' }),
-    el('span', { className: 'dkAbout' }, el('b', {}, D.front(c), ' ', cost(c)), mine ? el('strong', { className: 'dkWorth', textContent: n > 1 && f === undefined && c.usd != null ? `${n} \u00d7 ${each}` : each }) : null, el('small', { textContent: c.type }), f === undefined ? null : words(textOf(f)), el('small', { className: mine ? 'dkOwn' : '', textContent: [owns(d, c), D.isBasic(c) || mine ? '' : each].filter(Boolean).join(', ') })));
+  const photo = own(c); if (photo) eye.observe(photo);
+  const info = el('button', { className: 'dkCard', onclick: () => card(d.id, c, after) }, photo, c.img ? el('img', { src: c.img, alt: '', loading: 'lazy' }) : el('span', { className: 'dkNone' }),
+    el('span', { className: 'dkAbout' }, el('b', { textContent: D.front(c) }), mine ? el('strong', { className: 'dkWorth', textContent: n > 1 && f === undefined && c.usd != null ? `${n} \u00d7 ${each}` : each }) : null, el('small', {}, c.cost ? cost(c) : null, c.cost ? ' ' : '', c.type), f === undefined ? null : words(textOf(f)), el('small', { className: mine ? 'dkOwn' : '', textContent: [owns(d, c), D.isBasic(c) || mine ? '' : each].filter(Boolean).join(', ') })));
   return el('div', { className: 'dkRow' }, info, stepper(d.id, c, after));
 }
 // A card by itself, with its text
@@ -56,7 +63,8 @@ async function card(id, c, after) {
   let f = seen.get(c.id); if (!f) { f = (await gather([c.id])).facts.get(c.id); if (f) seen.set(c.id, f); }
   const d = byId(id), lead = D.inside(d, c) && d.lead.includes(D.inside(d, c).id), can = d.format === 'commander' && ((f && D.canLead(f)) || lead);
   const crown = () => { let now = byId(id); if (!D.inside(now, c)) now = D.put(now, c, 1, have); if (!D.inside(now, c)) return app.toast('You do not have this card.'); change(D.lead(now, D.inside(now, c).id)); app.close(); filter = null; show(); app.toast(lead ? `${D.front(c)} is a normal card of the deck again.` : `${D.front(c)} is your commander.`); };
-  app.show(D.front(c), null, el('div', { className: 'dkOne' }, c.img ? el('img', { src: c.img.replace('/small/', '/normal/'), alt: D.front(c) }) : null, el('div', {}, el('p', {}, cost(c), ' ', c.type), words(textOf(f)), f?.pow != null ? el('p', { textContent: `${f.pow}/${f.tou}` }) : null, el('p', { className: 'note', textContent: [owns(d, c), D.isBasic(c) ? '' : app.money(app.cad(c.usd))].filter(Boolean).join(', ') }))),
+  const photo = own(c), big = c.img && el('img', { src: c.img.replace('/small/', '/normal/'), alt: D.front(c) }), framed = (img, text) => el('figure', {}, img, el('figcaption', { textContent: text })); photo?.load();
+  app.show(D.front(c), null, el('div', { className: 'dkOne' }, photo ? el('div', { className: 'dkBoth' }, framed(photo, 'My card'), big ? framed(big, 'Official picture') : null) : big || null, el('div', {}, el('p', {}, cost(c), ' ', c.type), words(textOf(f)), f?.pow != null ? el('p', { textContent: `${f.pow}/${f.tou}` }) : null, el('p', { className: 'note', textContent: [owns(d, c), D.isBasic(c) ? '' : app.money(app.cad(c.usd))].filter(Boolean).join(', ') }))),
     el('div', { className: 'row' }, el('span', { textContent: `In ${d.name}` }), stepper(id, c, after)), can ? el('div', { className: 'row' }, el('button', { className: lead ? '' : 'primary', textContent: lead ? 'Not my commander any more' : 'Make it my commander', onclick: crown })) : null);
 }
 
