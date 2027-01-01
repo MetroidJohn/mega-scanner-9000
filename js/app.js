@@ -1825,7 +1825,7 @@ async function openCamera() {
 $('camStart').onclick = openCamera;
 // The phone's own share menu, with the address of this app. Where there is none, the address is copied.
 if ($('share')) $('share').onclick = async () => {
-  const url = new URL('.', location).href, send = { title: document.title, text: 'Take a photo of a page of your Magic binder, and this app knows every card on it. It is free:', url };
+  const url = new URL('.', location).href, send = { title: document.title, text: 'Scan your Magic cards, build decks, count life and find the best prices.', url };
   try { if (navigator.canShare?.(send)) return await navigator.share(send); await navigator.clipboard.writeText(url); toast('The link is copied. Paste it into a message.'); } catch (e) { if (e.name !== 'AbortError') show('Share this app', null, el('p', { textContent: 'Send this address to your friend:' }), el('p', {}, el('b', { textContent: url }))); }
 };
 // Where the browser can put the app on the home screen, a button offers it.

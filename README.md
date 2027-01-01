@@ -1,4 +1,4 @@
-# MetroidJohn Mega Scanner
+# MetroidJohn Multi Tool
 
 Lay your Magic: The Gathering cards on the table or open your binder, hold your phone above them, and this app knows every card. It keeps your collection, with prices in Canadian dollars. It runs in the browser of your phone: https://metroidjohn.github.io/mega-scanner-9000/
 
@@ -86,7 +86,7 @@ Shop Search finds the cheapest sealed box or Commander deck of a set, delivered 
 
 A single card is looked up at the shop itself when you open it: with the `cards` branch the app knows the pages that can be this printing, and the code on the product, which has the set and the number, says whether it is (`js/cardshops.js`). Shipping costs are from the shops' own pages, December 2026.
 
-MetroidJohn Mega Scanner is unofficial Fan Content permitted under the [Fan Content Policy](https://company.wizards.com/en/legal/fancontentpolicy). Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC. It is not affiliated with Scryfall or any store either.
+MetroidJohn Multi Tool is unofficial Fan Content permitted under the [Fan Content Policy](https://company.wizards.com/en/legal/fancontentpolicy). Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC. It is not affiliated with Scryfall or any store either.
 
 ## Running it
 
