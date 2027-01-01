@@ -3,6 +3,7 @@
 import { settings } from './store.js';
 import * as D from './deck.js';
 import { signs } from './deck.js';
+import { BRACKETS, RULES_OF, mark, bracketOf } from './brackets.js';
 import { isSearch, look } from './finder.js';
 import { gather } from './texts.js';
 import { factsOf } from './facts.js';
@@ -24,6 +25,7 @@ let lands = null; const basics = async () => {
 };
 
 function keep(list) {
+  list = list.map(d => d === byId(d.id) && d.bracket ? d : D.rated(d));
   try { settings.set('decks', JSON.stringify(list)); } catch { app.toast('Not saved: your phone is out of storage space.'); return false; }
   decks = list; app.changed(); return true;
 }
@@ -42,6 +44,8 @@ function own(c) {
   const place = count.get(D.front(c))?.place; if (!place) return null;
   const img = el('img', { className: 'dkMine', alt: 'Your card' }); img.load = () => app.photo(place).then(url => { if (url) img.src = url; else img.remove(); }); return img;
 }
+// A pill in the color of a bracket. Those colors are none of Magic's own five.
+const pill = (n, text) => el('span', { className: `dkPill dkB${n}`, textContent: text }), tag = c => { const m = mark(c); return m && pill(m.least, `${m.what}${m.kind ? `: ${m.kind.toLowerCase()}` : ''}${m.least > 2 ? `, bracket ${m.least}${m.least < 5 ? '+' : ''}` : ''}`); };
 // - 2 +, for one card in a deck. after: when it has changed.
 function stepper(id, c, after) {
   const out = el('output'), box = el('span', { className: 'dkStep' }), less = el('button', { textContent: '\u2212', ariaLabel: `One ${D.front(c)} less` }), more = el('button', { textContent: '+', ariaLabel: `One more ${D.front(c)}` });
@@ -55,7 +59,7 @@ function row(d, c, f, after) {
   const mine = !D.isBasic(c) && have(D.front(c)) > 0, n = D.inside(d, c)?.n || 0, each = app.money(app.cad(c.usd));
   const photo = own(c); if (photo) eye.observe(photo);
   const info = el('button', { className: 'dkCard', onclick: () => card(d.id, c, after) }, photo, c.img ? el('img', { src: c.img, alt: '', loading: 'lazy' }) : el('span', { className: 'dkNone' }),
-    el('span', { className: 'dkAbout' }, el('b', { textContent: D.front(c) }), mine ? el('strong', { className: 'dkWorth', textContent: n > 1 && f === undefined && c.usd != null ? `${n} \u00d7 ${each}` : each }) : null, el('small', {}, c.cost ? cost(c) : null, c.cost ? ' ' : '', c.type), f === undefined ? null : words(textOf(f)), el('small', { className: mine ? 'dkOwn' : '', textContent: [owns(d, c), D.isBasic(c) || mine ? '' : each].filter(Boolean).join(', ') })));
+    el('span', { className: 'dkAbout' }, el('b', { textContent: D.front(c) }), mine ? el('strong', { className: 'dkWorth', textContent: n > 1 && f === undefined && c.usd != null ? `${n} \u00d7 ${each}` : each }) : null, el('small', {}, c.cost ? cost(c) : null, c.cost ? ' ' : '', c.type), d.format === 'commander' ? tag(c) : null, f === undefined ? null : words(textOf(f)), el('small', { className: mine ? 'dkOwn' : '', textContent: [owns(d, c), D.isBasic(c) || mine ? '' : each].filter(Boolean).join(', ') })));
   return el('div', { className: 'dkRow' }, info, stepper(d.id, c, after));
 }
 // A card by itself, with its text
@@ -64,14 +68,14 @@ async function card(id, c, after) {
   const d = byId(id), lead = D.inside(d, c) && d.lead.includes(D.inside(d, c).id), can = d.format === 'commander' && ((f && D.canLead(f)) || lead);
   const crown = () => { let now = byId(id); if (!D.inside(now, c)) now = D.put(now, c, 1, have); if (!D.inside(now, c)) return app.toast('You do not have this card.'); change(D.lead(now, D.inside(now, c).id)); app.close(); filter = null; show(); app.toast(lead ? `${D.front(c)} is a normal card of the deck again.` : `${D.front(c)} is your commander.`); };
   const photo = own(c), big = c.img && el('img', { src: c.img.replace('/small/', '/normal/'), alt: D.front(c) }), framed = (img, text) => el('figure', {}, img, el('figcaption', { textContent: text })); photo?.load();
-  app.show(D.front(c), null, el('div', { className: 'dkOne' }, photo ? el('div', { className: 'dkBoth' }, framed(photo, 'My card'), big ? framed(big, 'Official picture') : null) : big || null, el('div', {}, el('p', {}, cost(c), ' ', c.type), words(textOf(f)), f?.pow != null ? el('p', { textContent: `${f.pow}/${f.tou}` }) : null, el('p', { className: 'note', textContent: [owns(d, c), D.isBasic(c) ? '' : app.money(app.cad(c.usd))].filter(Boolean).join(', ') }))),
+  app.show(D.front(c), null, el('div', { className: 'dkOne' }, photo ? el('div', { className: 'dkBoth' }, framed(photo, 'My card'), big ? framed(big, 'Official picture') : null) : big || null, el('div', {}, el('p', {}, cost(c), ' ', c.type), d.format === 'commander' ? el('p', {}, tag(c)) : null, words(textOf(f)), f?.pow != null ? el('p', { textContent: `${f.pow}/${f.tou}` }) : null, el('p', { className: 'note', textContent: [owns(d, c), D.isBasic(c) ? '' : app.money(app.cad(c.usd))].filter(Boolean).join(', ') }))),
     el('div', { className: 'row' }, el('span', { textContent: `In ${d.name}` }), stepper(id, c, after)), can ? el('div', { className: 'row' }, el('button', { className: lead ? '' : 'primary', textContent: lead ? 'Not my commander any more' : 'Make it my commander', onclick: crown })) : null);
 }
 
 // ---------- your decks ----------
 function list() {
   const tile = d => { const face = d.cards.find(c => d.lead.includes(c.id)) || d.cards.find(c => c.img && !/Land/.test(c.type)), n = D.size(d), of = D.FORMATS[d.format].size, colors = [...'WUBRG'].filter(x => d.cards.some(c => c.ident.includes(x)));
-    return el('button', { className: 'dkDeck', onclick: () => step({ deck: d.id }) }, face?.img ? el('img', { src: face.img.replace('/small/', '/art_crop/'), alt: '', loading: 'lazy' }) : el('span', { className: 'dkNone' }), el('span', {}, el('b', { textContent: d.name }), el('small', { textContent: `${D.FORMATS[d.format].name}, ${of ? `${n} of ${of}` : many(n, 'card')}` }), el('small', { textContent: D.FROM[d.from] }), el('span', { className: 'dkCost' }, ...colors.map(sign)))); };
+    return el('button', { className: 'dkDeck', onclick: () => step({ deck: d.id }) }, face?.img ? el('img', { src: face.img.replace('/small/', '/art_crop/'), alt: '', loading: 'lazy' }) : el('span', { className: 'dkNone' }), el('span', {}, el('b', { textContent: d.name }), el('small', { textContent: `${D.FORMATS[d.format].name}, ${of ? `${n} of ${of}` : many(n, 'card')}` }), el('small', { textContent: D.FROM[d.from] }), d.bracket ? pill(d.bracket, `Bracket ${d.bracket}: ${BRACKETS[d.bracket]}`) : null, el('span', { className: 'dkCost' }, ...colors.map(sign)))); };
   return [el('h2', { className: 'part', textContent: 'Deck Builder' }), el('button', { className: 'primary dkWide', textContent: '+ New deck', onclick: () => step({ view: 'new' }) }),
     decks.length ? el('div', { className: 'dkDecks' }, ...[...decks].sort((a, b) => b.at - a.at).map(tile)) : el('p', { className: 'note', textContent: 'No decks yet. Build one from the cards you have scanned, or from every card in the game.' })];
 }
@@ -87,14 +91,22 @@ function fresh() {
 const head = (title, ...more) => el('div', { className: 'dkHead' }, el('button', { className: 'home', textContent: 'Back', onclick: back }), el('h2', { textContent: title }), ...more);
 // The commanders in small, beside the name of the deck. A tap shows the card.
 const faces = d => el('span', { className: 'dkFaces' }, ...(d.format === 'commander' ? d.cards.filter(c => d.lead.includes(c.id) && c.img) : []).map(c => el('button', { ariaLabel: `Your commander, ${D.front(c)}`, onclick: () => card(d.id, c) }, el('img', { src: c.img, alt: '' }))));
+// The bracket of a Commander deck, with the reasons
+function bracket(d, draw) {
+  if (d.format !== 'commander' || !d.cards.length) return '';
+  const { least, why } = bracketOf(d.cards, d.combo), box = el('input', { type: 'checkbox', checked: !!d.combo, onchange: () => { change({ ...byId(d.id), combo: box.checked, at: Date.now() }); draw(); } });
+  return el('div', { className: 'dkBracket' }, el('p', {}, pill(least, `Bracket ${least}: ${BRACKETS[least]}`), el('small', { textContent: least === 5 ? '' : 'or higher' })), ...why.map(w => el('p', { className: `dkWhy dkB${w.least}`, textContent: w.text })),
+    el('p', { className: 'note', textContent: `${why.some(w => w.least > 2) ? '' : 'Nothing in it asks for a higher one. It is 1 if the theme matters more to you than winning. '}An estimate from the cards alone, by the rules of ${RULES_OF}. How the deck plays counts too, so talk about it at the table.` }),
+    el('label', { className: 'dkLegal' }, box, 'It can win or lock the game with a combo of two cards'));
+}
 // ---------- one deck ----------
 function one(d) {
-  const box = el('div'), top = el('div'), crown = el('span'), draw = () => {
+  const box = el('div'), top = el('div'), crown = el('span'), rank = el('div'), draw = () => {
     d = byId(d.id); if (!d) return back(); const f = D.FORMATS[d.format], n = D.size(d), high = Math.max(1, ...D.curve(d)), lacking = d.cards.filter(c => !D.isBasic(c)).map(c => [c, Math.max(0, c.n - have(D.front(c)))]).filter(([, k]) => k), worth = d.cards.reduce((t, c) => t + (app.cad(c.usd) ?? 0) * c.n, 0), missing = lacking.reduce((t, [, k]) => t + k, 0);
     crown.replaceChildren(faces(d)); top.replaceChildren(el('p', { className: 'dkSum' }, el('b', { textContent: f.size ? `${n} of ${f.size} cards` : many(n, 'card') }), ` ${f.name}, ${D.FROM[d.from].toLowerCase()}${worth ? `, worth about ${app.money(worth)}` : ''}`),
       ...D.problems(d).map(t => el('p', { className: 'dkSay', textContent: t })), d.from === 'all' && missing && count.size ? el('p', { className: 'note', textContent: `${many(missing, 'card')} of it ${missing === 1 ? 'is' : 'are'} not in your collection yet, worth about ${app.money(lacking.reduce((t, [c, k]) => t + (app.cad(c.usd) ?? 0) * k, 0))}.` }) : '',
       n ? el('div', { className: 'dkCurve', role: 'img', ariaLabel: `Mana curve: ${D.curve(d).map((v, i) => `${v} for ${i}${i === 7 ? ' or more' : ''}`).join(', ')}` }, ...D.curve(d).map((v, i) => { const b = el('span', {}, el('small', { textContent: v || '' }), el('i'), el('small', { textContent: i === 7 ? '7+' : i })); b.children[1].style.height = `${v / high * 44}px`; return b; })) : '');
-    box.replaceChildren(...D.groups(d).flatMap(([name, l]) => [el('h3', { textContent: `${name} (${l.reduce((t, c) => t + c.n, 0)})` }), ...l.map(c => row(d, c, undefined, draw))]));
+    rank.replaceChildren(bracket(d, draw)); box.replaceChildren(...D.groups(d).flatMap(([name, l]) => [el('h3', { textContent: `${name} (${l.reduce((t, c) => t + c.n, 0)})` }), ...l.map(c => row(d, c, undefined, draw))]));
     for (const b of lands.querySelectorAll('output')) b.textContent = d.cards.find(c => c.name === b.dataset.name)?.n || 0;
   };
   // Basic lands, without a search: everybody has those somewhere
@@ -102,7 +114,7 @@ function one(d) {
   const tools = el('div', { className: 'dkTools' }, el('button', { textContent: 'Name and kind', onclick: () => edit(d.id, draw) }), el('button', { textContent: 'Copy list', onclick: () => navigator.clipboard.writeText(D.asText(d)).then(() => app.toast('The list is copied. Other deck apps and many shops can read it.'), () => app.toast('Your browser does not allow copying here.')) }),
     el('button', { textContent: 'Make a copy', onclick: () => { const c = { ...D.newDeck(`${d.name} (copy)`, d.from, d.format), cards: d.cards, lead: d.lead }; if (keep([c, ...decks])) { history.replaceState({ ...history.state, deck: c.id }, ''); show(); app.toast('This is the copy.'); } } }), el('button', { textContent: 'Delete', onclick: () => app.show(`Delete ${d.name}?`, null, el('p', { textContent: 'The deck goes for good. Your cards stay in your collection.' }), el('div', { className: 'row' }, el('button', { className: 'primary', textContent: 'Delete the deck', onclick: () => { keep(decks.filter(o => o.id !== d.id)); app.close(); back(); } }), el('button', { textContent: 'Keep it', onclick: app.close }))) }));
   draw(); renew(d, draw);
-  return [head(d.name, crown), top, el('button', { className: 'primary dkWide', textContent: '+ Add cards', onclick: () => step({ deck: d.id, view: 'add' }) }), box, el('h3', { textContent: 'Basic lands' }), lands, el('p', { className: 'note', textContent: 'Every change is saved by itself, and your decks are in the backup.' }), tools];
+  return [head(d.name, crown), top, rank, el('button', { className: 'primary dkWide', textContent: '+ Add cards', onclick: () => step({ deck: d.id, view: 'add' }) }), box, el('h3', { textContent: 'Basic lands' }), lands, el('p', { className: 'note', textContent: 'Every change is saved by itself, and your decks are in the backup.' }), tools];
 }
 async function basic(name, c) {
   const l = (await basics()).find(x => x.name === name);
