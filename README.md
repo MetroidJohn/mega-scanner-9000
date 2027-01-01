@@ -4,7 +4,7 @@ Lay your Magic: The Gathering cards on the table or open your binder, hold your 
 
 ## Using it
 
-The app opens with a menu. "Scan" leads to everything below, and "Menu" at the top, or the phone's Back, leads out again. "Life counter" is for the game itself: Commander with 40 life for 2 to 6 players, or 1v1 with 20. It always lies on its long edge, and the players across can read their side. A tap counts one, holding counts ten at a time. The small row under each number opens commander damage from every opponent, which comes off the life too, and poison. 21 from one commander, 10 poison or no life left: out. A game goes on where it was after the app was closed (`js/life.js`, `js/lifegame.js`).
+The app opens with a menu. "Scan" leads to everything below, and "Menu" at the top, or the phone's Back, leads out again. "Life counter" is for the game itself: Commander with 40 life for 2 to 6 players, or 1v1 with 20. It always lies on its long edge, and the players across can read their side. A tap counts one, holding counts ten at a time. The small row under each number opens commander damage from every opponent, which comes off the life too, and poison. 21 from one commander, 10 poison or no life left: out. "Play mats" in its middle menu puts pictures from the phone behind the fields; they stay on the phone and are in no backup. A game goes on where it was after the app was closed (`js/life.js`, `js/lifegame.js`, `js/mats.js`).
 
 1. Open the link on your phone. "Install" puts the app on your home screen.
 2. Choose "Any set". The app gets a small fingerprint of every Magic card, about 12 MB, once. After that it also recognizes cards without internet.

@@ -67,6 +67,12 @@ export async function lastPage(page) {
   await end.finally(() => d.close());
   return page || q.result || null;
 }
+// The pictures for the life counter (mats.js): { id, blob }. In a database of their own too, and in no backup.
+const onMats = async (mode, fn) => {
+  const d = await new Promise((ok, no) => { const r = indexedDB.open(`${NAME}-mats`, 1); r.onupgradeneeded = () => r.result.createObjectStore('mats', { keyPath: 'id' }); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+  const t = d.transaction('mats', mode), end = done(t), q = fn(t.objectStore('mats')); await end.finally(() => d.close()); return q.result;
+};
+export const mats = { all: () => onMats('readonly', s => s.getAll()), put: v => onMats('readwrite', s => s.put(v)), remove: id => onMats('readwrite', s => s.delete(id)) };
 // What Binder Scanner has on this phone, or null if it was never used here. It is only read.
 export async function binder() {
   const d = await new Promise((ok, no) => {

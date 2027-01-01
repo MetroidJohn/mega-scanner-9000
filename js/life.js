@@ -1,6 +1,7 @@
 // The life counter: which game, how many players, and the field that lies between them. What counts is in lifegame.js. The game is kept, so it goes on after the
 // app was closed. It always lies on its long edge (css/life.css). Each of its screens is a step in the history, so that the phone's Back leads one back.
 import { settings } from './store.js';
+import * as mats from './mats.js';
 import { KINDS, newGame, clean, started, seats, gain, poison, strike, out } from './lifegame.js';
 
 const $ = id => document.getElementById(id), make = (tag, name = '', more = {}, ...inside) => { const e = Object.assign(document.createElement(tag), { className: name, ...more }); e.append(...inside.filter(x => x != null)); return e; };
@@ -42,7 +43,7 @@ function press(b, change) {
 }
 function panel(i) {
   const p = game.players[i], n = game.players.length, others = [...Array(n).keys()].filter(j => j !== i), commander = game.kind === 'commander', who = j => `Player ${j + 1}`;
-  const life = make('output', 'life'), sum = make('span', 'moved'), why = make('p', 'why'), chips = make('button', 'chips'), box = make('div', `seat p${i}`); box.dataset.player = i;
+  const life = make('output', 'life'), sum = make('span', 'moved'), why = make('p', 'why'), chips = make('button', 'chips'), box = make('div', `seat p${i}`); box.dataset.player = i; mats.dress(box, mats.of(i));
   let moved = 0, soon = 0; const counts = [];
   const draw = () => {
     life.textContent = p.life; life.classList.toggle('long', String(p.life).length > 2); const o = out(p); why.textContent = o || ''; box.classList.toggle('out', !!o);
@@ -67,8 +68,39 @@ function panel(i) {
 // The round button in the middle
 function pause() {
   const close = () => box.remove(), again = button('', 'Start over', () => { if (!again.dataset.sure) { again.dataset.sure = 1; again.textContent = 'Sure? Tap once more'; return; } game = newGame(game.kind, game.players.length); keep(); show('play'); });
-  const box = make('div', 'pause', { onclick: e => { if (e.target === box) close(); } }, make('div', '', {}, button('go', 'Go on playing', close), again, button('', 'Another game', () => history.go(1 - history.state.depth)), button('', 'Menu', () => history.go(-history.state.depth))));
+  const box = make('div', 'pause', { onclick: e => { if (e.target === box) close(); } }, make('div', '', {}, button('go wide', 'Go on playing', close), button('', 'Play mats', () => { close(); whose(); }), again, button('', 'Another game', () => history.go(1 - history.state.depth)), button('', 'Menu', () => history.go(-history.state.depth))));
   root.append(box);
+}
+// Play mats: whose field, which picture, and what part of it
+function sheet(title, ...inside) {
+  root.querySelector('.pause')?.remove();
+  const box = make('div', 'pause', { onclick: e => { if (e.target === box) box.remove(); } }, make('div', 'mats', {}, make('h3', '', { textContent: title }), ...inside)); root.append(box); return box;
+}
+const redress = () => { for (const s of root.querySelectorAll('.seat')) mats.dress(s, mats.of(+s.dataset.player)); };
+function whose() {
+  const { across, here } = seats(game.players.length), row = l => make('div', 'matrow', {}, ...l.map(i => { const b = button(`matseat p${i}`, `Player ${i + 1}`, () => which(i)); mats.dress(b, mats.of(i)); return b; }));
+  const box = sheet('Whose field?', row(across), row(here), button('go', 'Done', () => box.remove()));
+}
+function which(i, said = '') {
+  const note = make('p', 'note', { textContent: said || 'The picture stays on this phone.', role: 'status' }), file = make('input', '', { type: 'file', accept: 'image/*', hidden: true });
+  const pick = id => { mats.give(i, id); redress(); id ? adjust(i, id) : whose(); };
+  file.onchange = async () => { if (!file.files[0]) return; note.textContent = 'One moment\u2026'; try { pick(await mats.add(file.files[0])); } catch (e) { note.textContent = e.name === 'InvalidStateError' ? 'This picture could not be opened. Try another one, or a screenshot of it.' : 'This picture could not be kept. Is there room left on your phone?'; } };
+  sheet(`Player ${i + 1}`, make('div', 'thumbs', {}, button('thumb new', '+ From my phone', () => file.click()), button(`thumb p${i}${mats.of(i) ? '' : ' on'}`, 'Just the color', () => pick(null)), ...mats.all().map((id, n) => { const b = make('button', `thumb${mats.of(i) === id ? ' on' : ''}`, { ariaLabel: `Picture ${n + 1}`, onclick: () => pick(id) }); mats.dress(b, id); return b; })), note, file, button('', 'Back', whose));
+}
+// Shows the field as large as it fits. The finger pushes the picture about in it.
+function adjust(i, id) {
+  const seat = root.querySelector(`.seat[data-player="${i}"]`), view = make('div', `matview p${i}`, {}, make('b', '', { textContent: game.players[i].life })); view.style.aspectRatio = `${seat.clientWidth}/${seat.clientHeight}`; mats.dress(view, id);
+  const img = new Image(); img.src = mats.url(id); let last = null;
+  view.onpointerdown = e => { last = [e.clientX, e.clientY]; view.setPointerCapture(e.pointerId); };
+  view.onpointerup = view.onpointercancel = () => { last = null; redress(); };
+  view.onpointermove = e => {
+    if (!last || !img.naturalWidth) return;
+    let dx = e.clientX - last[0], dy = e.clientY - last[1]; last = [e.clientX, e.clientY]; if (matchMedia('(orientation:portrait)').matches) [dx, dy] = [dy, -dx]; // the screen is turned, the finger is not
+    const W = view.clientWidth, H = view.clientHeight, k = Math.max(W / img.naturalWidth, H / img.naturalHeight), wide = img.naturalWidth * k - W, high = img.naturalHeight * k - H, [x, y] = mats.place(id);
+    mats.move(id, wide > 1 ? x - dx / wide * 100 : x, high > 1 ? y - dy / high * 100 : y); mats.dress(view, id);
+  };
+  const gone = button('', 'Delete picture', async () => { if (!gone.dataset.sure) { gone.dataset.sure = 1; gone.textContent = 'Sure? Tap once more'; return; } await mats.drop(id).catch(() => {}); redress(); which(i); });
+  sheet('Push the picture into place', view, make('div', 'matrow', {}, gone, button('', 'Another one', () => which(i)), button('go', 'Done', whose)));
 }
 async function awake(on) {
   try { if (!on) { await lock?.release(); lock = null; } else if (!lock || lock.released) lock = await navigator.wakeLock.request('screen'); } catch { /* then the screen goes dark as it always does */ }
@@ -84,5 +116,6 @@ export function start() {
   root = $('life'); try { game = clean(JSON.parse(settings.get('life'))); } catch { game = null; }
   addEventListener('popstate', () => { const s = history.state?.life; if (s || isOpen()) show(s); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && root.className === 'play') awake(true); });
+  mats.load().then(redress, () => {});
   if (history.state?.life) show(history.state.life);
 }
