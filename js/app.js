@@ -27,6 +27,7 @@ import { isSearch, byName, look, prepare, EXAMPLES } from './finder.js';
 import * as shelf from './folders.js';
 import * as past from './history.js';
 import { graph } from './graph.js';
+import * as life from './life.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
@@ -1885,16 +1886,17 @@ const INSIDE = 'mega:inside', memory = (() => { try { return sessionStorage; } c
 let enter; const entered = new Promise(ok => { enter = ok; }); // questions like "Choose a set" wait for it
 function goIn(step = true) { document.body.classList.remove('atMenu'); $('menu').hidden = true; memory?.setItem(INSIDE, '1'); if (step) history.pushState({ inside: true }, ''); scrollTo(0, 0); enter(); }
 function goOut() { if (cameraOn()) $('camStop').click(); if (dlg.open) dlg.close(); document.body.classList.add('atMenu'); $('menu').hidden = false; memory?.removeItem(INSIDE); scrollTo(0, 0); }
-$('toScan').onclick = () => goIn();
+$('toScan').onclick = () => goIn(); $('toLife').onclick = life.open;
 $('home').onclick = () => history.state?.inside ? history.back() : goOut();
 addEventListener('popstate', () => { const now = !!history.state?.inside || !!history.state?.dialog, menu = document.body.classList.contains('atMenu'); if (!now && !menu) goOut(); else if (now && menu) goIn(false); });
-if (memory?.getItem(INSIDE)) goIn(!history.state?.inside && !history.state?.dialog);
+life.start();
+if (memory?.getItem(INSIDE) && !life.isOpen()) goIn(!history.state?.inside && !history.state?.dialog);
 
 (async () => {
   owned = new Map((await db.all('owned')).map(o => [o.id, o]));
   if (testing) drawTest();
   navigator.storage?.persist?.();
-  keepFresh(() => !dlg.open && !picked.size && (document.body.classList.contains('atMenu') || !$('scan').hidden) && !cameraOn() && !pagesLeft() && !testing && !$('find').value && document.activeElement?.tagName !== 'INPUT').catch(() => {});
+  keepFresh(() => !life.isOpen() && !dlg.open && !picked.size && (document.body.classList.contains('atMenu') || !$('scan').hidden) && !cameraOn() && !pagesLeft() && !testing && !$('find').value && document.activeElement?.tagName !== 'INPUT').catch(() => {});
   const last = settings.get('set') === ANY ? anySet : settings.get('set') && await db.get('sets', settings.get('set'));
   const old = settings.get('moved') ? null : await oldCards().catch(() => null); // that question comes first, and leads on to the sets
   const open = last && !last.part; if (open) await useSet(last); await entered;

@@ -13,7 +13,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg"><link rel="apple-touch-icon" href="icon.png">
-<link rel="stylesheet" href="css/style.css"><link rel="stylesheet" href="css/tricks.css">
+<link rel="stylesheet" href="css/style.css"><link rel="stylesheet" href="css/tricks.css"><link rel="stylesheet" href="css/life.css">
 </head>
 <body class="atMenu">
 <header>
@@ -25,7 +25,9 @@
 </header>
 <main id="menu" class="menu">
   <button id="toScan" class="tool"><svg viewBox="0 0 64 64" aria-hidden="true"><g fill="currentColor"><rect x="14" y="8" width="10" height="14" rx="1.5"/><rect x="27" y="8" width="10" height="14" rx="1.5"/><rect x="40" y="8" width="10" height="14" rx="1.5"/><rect x="14" y="25" width="10" height="14" rx="1.5"/><rect x="40" y="25" width="10" height="14" rx="1.5"/><rect x="14" y="42" width="10" height="14" rx="1.5"/><rect x="27" y="42" width="10" height="14" rx="1.5"/><rect x="40" y="42" width="10" height="14" rx="1.5"/></g><path d="M6 32h52" stroke="#ff4a2b" stroke-width="4" stroke-linecap="round"/><circle cx="32" cy="32" r="10" fill="#c01414" stroke="currentColor" stroke-width="2.5"/><circle cx="32" cy="32" r="3.5" fill="#ffc93a"/></svg><b>Scan</b><small>Your cards, your collection and the shops</small></button>
+  <button id="toLife" class="tool"><svg viewBox="0 0 64 64" aria-hidden="true"><clipPath id="heart"><path d="M32 57C12 42 5 32 5 21 5 12 11.500 7 18.500 7 24.500 7 29.500 10 32 15c2.500-5 7.500-8 13.500-8C52.500 7 59 12 59 21c0 11-7 21-27 36Z"/></clipPath><g clip-path="url(#heart)"><path fill="#f6ecc8" d="M32 29-9.100-27.600H73.100Z"/><path fill="#2f86cf" d="M32 29 73.100-27.600 98.600 50.600Z"/><path fill="#3b3440" d="M32 29 98.600 50.600 32 99Z"/><path fill="#d8452c" d="M32 29V99L-34.600 50.600Z"/><path fill="#3c9a58" d="M32 29-34.600 50.600-9.100-27.600Z"/><path d="M32 29-9.100-27.600M32 29 73.100-27.600M32 29 98.600 50.600M32 29V99M32 29-34.600 50.600" stroke="#1e2d27" stroke-width="1.600"/></g><path d="M32 57C12 42 5 32 5 21 5 12 11.500 7 18.500 7 24.500 7 29.500 10 32 15c2.500-5 7.500-8 13.500-8C52.500 7 59 12 59 21c0 11-7 21-27 36Z" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linejoin="round"/></svg><b>Life counter</b><small>Commander and 1v1</small></button>
 </main>
+<section id="life" aria-label="Life counter" hidden></section>
 <main id="scan">
   <div id="cam" class="cam">
     <video id="video" playsinline muted hidden></video>
