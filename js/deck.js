@@ -59,7 +59,7 @@ export function problems(deck) {
 export const asText = deck => groups(deck).flatMap(([, l]) => l).map(c => `${c.n} ${front(c)}`).join('\n');
 
 // ---------- asking for cards ----------
-export const KINDS = { '': 'All cards', lead: 'Commanders', creature: 'Creatures', instant: 'Instants', sorcery: 'Sorceries', artifact: 'Artifacts', enchantment: 'Enchantments', planeswalker: 'Planeswalkers', land: 'Lands' };
+export const KINDS = { '': 'All cards', lead: 'Commanders', creature: 'Creatures', instant: 'Instants', sorcery: 'Sorceries', artifact: 'Artifacts', enchantment: 'Enchantments', planeswalker: 'Planeswalkers', land: 'Non-basic lands' };
 // What is asked of Scryfall, or of the search of My Collection, which reads the same. q: what was typed. raw: it is a search in Scryfall's way already.
 // where: 'both', 'name' or 'text', the rules text. colors: letters of WUBRGC that are picked: nothing outside of them. legal: a format.
 export function query({ q = '', raw = false, where = 'both', colors = '', kind = '', legal = '' }) {
@@ -67,7 +67,7 @@ export function query({ q = '', raw = false, where = 'both', colors = '', kind =
   if (raw) out.push(/\bor\b/i.test(q) ? `(${q.trim()})` : q.trim());
   else if (t) { const name = each('name'), text = words.length > 1 ? `(o:"${t}" or (${each('o')}))` : each('o'); out.push(where === 'name' ? name : where === 'text' ? text : `((${name}) or ${text})`); }
   if (wubrg) out.push(`id<=${wubrg.toLowerCase()}`); else if (colors) out.push('id:c');
-  if (kind === 'lead') out.push('((t:legendary t:creature) or o:"can be your commander")'); else if (kind) out.push(`t:${kind}`);
+  if (kind === 'lead') out.push('((t:legendary t:creature) or o:"can be your commander")'); else if (kind === 'land') out.push('t:land -t:basic'); else if (kind) out.push(`t:${kind}`);
   if (legal) out.push(`f:${legal}`);
   return out.join(' ');
 }

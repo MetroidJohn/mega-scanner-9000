@@ -134,10 +134,12 @@ function add(d) {
   }
   const soon = ms => { clearTimeout(timer); turn++; timer = setTimeout(go, ms); }; q.oninput = () => { filter.q = q.value; soon(d.from === 'mine' ? 350 : 650); }; q.onkeydown = e => { if (e.key === 'Enter') { q.blur(); soon(0); } };
   const pips = el('div', { className: 'dkPips', role: 'group', ariaLabel: 'Colors' }, ...Object.entries(WUBRG).map(([k, t]) => { const b = el('button', { ariaLabel: t, ariaPressed: String(filter.colors.includes(k)), onclick: () => { filter.colors = filter.colors.includes(k) ? filter.colors.replace(k, '') : filter.colors + k; b.ariaPressed = String(filter.colors.includes(k)); soon(200); } }, sign(k)); return b; }));
-  const kind = el('select', { ariaLabel: 'Kind of card', onchange: () => { filter.kind = kind.value; soon(0); } }, ...Object.entries(D.KINDS).map(([k, t]) => el('option', { value: k, textContent: t, selected: k === filter.kind })));
+  const kind = el('select', { ariaLabel: 'Kind of card', onchange: () => { filter.kind = kind.value; land.ariaPressed = String(filter.kind === 'land'); soon(0); } }, ...Object.entries(D.KINDS).map(([k, t]) => el('option', { value: k, textContent: t, selected: k === filter.kind })));
+  // Lands have a button beside the colors, because that is where one looks for them. The basic ones are in the deck itself
+  const land = el('button', { className: 'dkLand', textContent: 'Lands', ariaLabel: 'Non-basic lands', ariaPressed: String(filter.kind === 'land'), onclick: () => { kind.value = filter.kind = filter.kind === 'land' ? '' : 'land'; land.ariaPressed = String(filter.kind === 'land'); soon(0); } }); pips.append(land);
   const legal = D.FORMATS[d.format].letter ? el('label', { className: 'dkLegal' }, el('input', { type: 'checkbox', checked: filter.legal, onchange: e => { filter.legal = e.target.checked; soon(0); } }), `Only what is legal in ${D.FORMATS[d.format].name}`) : null;
   total(); soon(0);
-  return [head(d.name, faces(d), sum), el('div', { className: 'dkFind' }, q, el('div', { className: 'dkBar' }, pips, kind), legal), say, box];
+  return [head(d.name, faces(d), sum), el('div', { className: 'dkFind' }, q, pips, el('div', { className: 'dkBar' }, kind, legal)), say, box];
 }
 
 // Draws the screen that the history says.
