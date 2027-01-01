@@ -34,6 +34,14 @@ export const lead = (deck, id) => ({ ...deck, at: Date.now(), lead: deck.lead.in
 // The colors its commanders allow, as letters of WUBRG, or null without one.
 export const identity = deck => { const l = deck.cards.filter(c => deck.lead.includes(c.id)); return deck.format === 'commander' && l.length ? [...'WUBRG'].filter(x => l.some(c => c.ident.includes(x))).join('') : null; };
 
+// Whether a card that was just scanned may go into the deck by itself: null if so, or why not. 'colors': it has one that the commander does not have; a card
+// without colors fits everywhere. 'enough': as many as the format allows, or as you own, are in there.
+export function refused(deck, c, have) {
+  const colors = identity(deck), n = inside(deck, c)?.n || 0, most = FORMATS[deck.format].most;
+  if (colors != null && [...c.ident].some(x => !colors.includes(x))) return 'colors';
+  return n >= room(deck, c, have) || (most && n >= most && !isBasic(c) && !c.any) ? 'enough' : null;
+}
+
 const GROUPS = [['Creatures', /Creature/], ['Planeswalkers', /Planeswalker/], ['Battles', /Battle/], ['Instants', /Instant/], ['Sorceries', /Sorcery/], ['Artifacts', /Artifact/], ['Enchantments', /Enchantment/], ['Lands', /Land/]];
 // [name, cards] of each kind, the cheapest to cast first. What is a land is one, whatever else it is; of two-faced cards the front counts.
 export function groups(deck) {

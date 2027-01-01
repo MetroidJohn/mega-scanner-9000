@@ -29,7 +29,8 @@ import * as past from './history.js';
 import { graph } from './graph.js';
 import * as life from './life.js';
 import * as builder from './decks.js';
-import { join as joinDecks } from './deck.js';
+import { gather } from './texts.js';
+import { join as joinDecks, size as deckSize, identity, FORMATS } from './deck.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
@@ -46,8 +47,9 @@ let others = [];
 // Pages that were scanned with "To Collection" off are in neither. They are only shown, and nothing on them counts until you add them (`out` on
 // the page, see store.js). `fresh`: the ids of the pages scanned since the app was opened, which are in view whatever set is open.
 let tray = [], collect = settings.get('collect') === '1'; const fresh = new Set();
-// With "To Folder" on, the id of the folder that scans go into, besides the collection. `goal`: where a scan goes, as it is at that moment: false, true, or that id.
-let filing = settings.get('toFolder'); const goal = () => collect && (filingInto()?.id || true), filingInto = () => folders.find(f => f.id === filing) || null;
+// With "To Folder" on, the id of the folder that scans go into, besides the collection, and with "To Deck" that of the deck. `goal`: where a scan goes, as it is at that moment:
+// { keep, to, deck }. A page that was scanned keeps `to` and `deck`, so that what you only tell later goes there too.
+let filing = settings.get('toFolder'), building = settings.get('toDeck'); const deckInto = () => builder.byId(building) || null, goal = () => ({ keep: collect, to: collect && filingInto()?.id || null, deck: deckInto()?.id || null }), sameGoal = (s, g) => !s.out === g.keep && (s.to || null) === g.to && (s.deck || null) === g.deck, filingInto = () => folders.find(f => f.id === filing) || null;
 const cardAt = p => typeof p === 'string' ? guests.get(p) : set.cards[p];
 const homeOf = c => library?.home.get(c.id) || (c.set && c.set !== set?.code ? { code: c.set, name: c.sn, cards: [c], entries: [], part: true } : set);
 function helper(file) {
@@ -68,6 +70,27 @@ async function setCount(card, n, f, loose = 0) {
   const o = { id: card.id, set: card.set || homeOf(card).code, n: Math.max(0, n), f: Math.max(0, f), ...(loose > 0 ? { loose } : {}) };
   if (o.n + o.f) { owned.set(card.id, o); await put('owned', o); } else { owned.delete(card.id); await del('owned', card.id); }
 }
+// The card in a pocket that is sure, as its id on Scryfall, or undefined if the page is of a set that is not open
+const cardIn = (x, s) => x.status !== 'sure' ? null : typeof x.card === 'string' ? x.card : s.set === set?.code ? cardAt(x.card)?.id : undefined;
+// Brings the cards of a page into the deck it was scanned for. Each pocket remembers what became of its card: `decked`, { deck, id, name, no }, with why it stayed out.
+let sorting = Promise.resolve();
+const toDeck = s => sorting = sorting.then(async () => {
+  const open = () => s.slots.filter(x => { const id = cardIn(x, s); return id !== undefined && (x.decked?.id ?? null) !== id; }), ids = [...new Set(open().map(x => cardIn(x, s)).filter(Boolean))], d = builder.byId(s.deck); if (!d || !open().length || !alive(s)) return;
+  const { facts } = ids.length ? await gather(ids) : { facts: new Map() }, out = { colors: [], enough: [] }, late = ids.filter(id => !facts.has(id));
+  await inTurn(async () => {
+    if (!alive(s)) return;
+    for (const x of open()) {
+      const id = cardIn(x, s), was = x.decked, f = facts.get(id); if (id && !f) continue;
+      if (was && !was.no && was.name !== f?.name) builder.takeBack(s.deck, was.name);
+      if (!id) { delete x.decked; continue; }
+      const c = cardAt(x.card), [no] = was && was.name === f.name ? [was.no] : await builder.takeIn(s.deck, [{ facts: f, img: c.img, usd: mineOf(c).usd ?? cheapest(usdOf(c)) }]); x.decked = { deck: s.deck, id, name: f.name, ...(no ? { no } : {}) }; if (no && !was) out[no]?.push(front(f));
+    }
+    await db.put('scans', s); drawScans();
+  });
+  const names = l => `${l.slice(0, 3).join(', ')}${l.length > 3 ? ` and ${l.length - 3} more` : ''}`, say = [out.colors.length && `Not in the colors of your commander, so not in ${d.name}: ${names(out.colors)}.`, out.enough.length && `${d.name} has enough of: ${names(out.enough)}.`, late.length && `${many(late.length, 'card')} will go into ${d.name} once you are online.`].filter(Boolean);
+  if (say.length) toast(say.join(' '));
+}).catch(() => {});
+addEventListener('online', () => { for (const s of [...tray, ...scans, ...others]) if (s.deck) toDeck(s); });
 // What belongs together is stored at once, so that a page is never kept without its cards, or its cards without the page, also if the
 // app is closed or the phone is full in between.
 let pending = null, turned = []; // `turned`: [id, id], cards that turned out to be of another printing
@@ -84,6 +107,7 @@ async function together(job) {
     for (const s of all.scans.values()) if (s?.to && !s.out) list = shelf.sortIn(list, s, x => typeof x.card === 'string' ? x.card : s.set === set?.code ? cardAt(x.card)?.id : x.filed, [...scans, ...others]);
     await db.change(of(l => l.map(([, v]) => v).filter(Boolean)), [], of(l => l.filter(([, v]) => !v).map(([k]) => k)));
     if (list !== folders) keepFolders(list);
+    for (const s of all.scans.values()) if (s?.deck) toDeck(s);
     return result;
   } catch (e) { pending = null; await reload(); drawScans(); drawCards(); throw e; }
 }
@@ -296,8 +320,8 @@ async function file(r, photo, grid, home, into) {
   }
   const doubtful = s.slots.flatMap((x, i) => { const { among, list } = x; delete x.among; delete x.list; return (among || list) && x.status === 'sure' ? [[i, { among, list }]] : []; });
   if (know.size) s.cards = cardsOn(s.slots, know);
-  if (typeof into === 'string') s.to = into;
-  await (into ? keep(s) : lay(s));
+  if (into.to) s.to = into.to; if (into.deck) s.deck = into.deck;
+  await (into.keep ? keep(s) : lay(s));
   const [x] = s.slots, one = () => mixed(s) && single(s) && x.status === 'sure' && !x.byHand && cardAt(x.card), name = c => toast(`${front(c)}, ${c.sn}${s.out ? '' : ': added'}.`), card = one();
   if (card) name(card);
   else if (mixed(s) && set !== anySet) toast(`These cards are not from ${set.name}${s.out ? '' : ', but they are in My Collection now'}.`);
@@ -491,6 +515,8 @@ async function bringOver(before, s, said) {
   if (mixed(s)) samePrints(before, s, said);
   const better = merge(before.slots, s.slots, said);
   if (before.cards) { const ids = new Set((s.cards || []).map(c => c.id)); s.cards = [...s.cards || [], ...before.cards.filter(c => !ids.has(c.id))]; }
+  // What the same page brought into a deck the first time does not go in again
+  s.slots.forEach((x, i) => { const o = before.slots[i]; if (o?.decked && o.decked.deck === s.deck && o.decked.id === cardIn(x, s)) x.decked = o.decked; });
   if (!better.length) return;
   const cut = await crops(before, better);
   for (const i of better) { const o = before.slots[i]; Object.assign(s.slots[i], { shotScore: quality(o), shot: o.shot || await new Promise(ok => cut(i, 504).toBlob(ok, 'image/jpeg', .85)) }); }
@@ -570,9 +596,9 @@ const capture = (t, { key, result, photo, map }, sure, into = goal()) => inTurn(
   Object.assign(x, { shot, shotScore: Math.max(.5, x.score || 0), seen: sure || null });
   let page = old?.page || t.page; const c = sure && cardAt(x.card), slot = old ? Object.assign(old.slot, x) : x;
   await together(async () => {
-    if (!old && (!page || !alive(page) || page.slots.length >= FULL || (page.out ? false : page.to || true) !== into)) {
-      page = t.page = { id: Date.now() + Math.random(), set: ANY, auto: true, photo: null, map: null, grid: LAYOUTS[0], slots: [], cards: [], ...(!into ? { out: true } : into === true ? {} : { to: into }) };
-      const list = into ? mixedPages() : tray; list.push(page); list.sort(newest);
+    if (!old && (!page || !alive(page) || page.slots.length >= FULL || !sameGoal(page, into))) {
+      page = t.page = { id: Date.now() + Math.random(), set: ANY, auto: true, photo: null, map: null, grid: LAYOUTS[0], slots: [], cards: [], ...(into.keep ? {} : { out: true }), ...(into.to ? { to: into.to } : {}), ...(into.deck ? { deck: into.deck } : {}) };
+      const list = into.keep ? mixedPages() : tray; list.push(page); list.sort(newest);
     }
     if (!old) page.slots.push(slot);
     const now = [...know.values()].filter(c => c.id === x.card || x.candidates.some(k => k.card === c.id)), ids = new Set(now.map(c => c.id));
@@ -618,6 +644,8 @@ function drawLast() {
   b.hidden = !cards.length || !!testing;
   if (cards.length) { b.textContent = cards.length === 1 ? 'Add this card to a folder' : `Add these ${cards.length} cards to a folder`; b.onclick = () => toFolder(cards, null, () => { last = []; drawLast(); }); }
 }
+// "My Collection, To trade and Jin": where the cards of a page have gone
+const whereTo = s => { const l = [s.out ? null : 'My Collection', folders.find(f => f.id === s.to)?.name, s.slots.some(x => x.decked && !x.decked.no) && builder.byId(s.deck)?.name].filter(Boolean); return l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0] || ''; };
 // The pages of the open set, and with cards of any set those that are only shown or were scanned just now.
 const inView = () => [...onlyShown(), ...scans, ...others.filter(s => mixed(s) && fresh.has(s.id))].sort(newest);
 const onlyShown = () => tray.filter(s => mixed(s) || s.set === set?.code);
@@ -625,14 +653,14 @@ function drawScans() {
   drawLast(); drawTray();
   $('scans').replaceChildren(...inView().map(s => {
     // A page that looks the same stays as it is, so that its pictures do not blink with every scan.
-    const key = JSON.stringify([title(s), s.out, fresh.has(s.id), folders.find(f => f.id === s.to)?.name, s.slots.map(x => [x.status, slotCard(x)?.id, s.out && added(x)])]), was = drawn.get(s);
+    const key = JSON.stringify([title(s), s.out, fresh.has(s.id), whereTo(s), s.slots.map(x => [x.status, slotCard(x)?.id, s.out && added(x)])]), was = drawn.get(s);
     if (was?.key === key) return was.item;
     const n = k => s.slots.filter(x => x.status === k).length, unsure = n('check'), gone = n('empty') + n('behind');
     // The page itself opens with a tap on its name, and each card with one on its picture. Empty pockets are only on the page, and those to
     // check come first, so that you need not look for them. What the auto scanner captured last is in front.
     const order = [...s.slots.entries()].sort(([i, a], [j, b]) => (b.status === 'check') - (a.status === 'check') || (s.auto ? j - i : i - j));
     const item = el('div', { className: `scan${single(s) ? ' one' : ''}${s.out ? ' out' : ''}`, onclick: () => review(s) },
-      el('div', { className: 'title' }, el('button', { className: 'about' }, el('b', { textContent: title(s) }), el('span', { textContent: `${many(n('sure'), 'card')}${mixed(s) ? gone && !single(s) ? `, ${gone} empty` : '' : `, ${gone} missing`}` }), unsure ? el('span', { className: 'ask', textContent: `, ${unsure} to check` }) : null, !s.out && fresh.has(s.id) ? el('span', { className: 'in', textContent: `In My Collection${s.to && folders.some(f => f.id === s.to) ? ` and ${folders.find(f => f.id === s.to).name}` : ''}` }) : null),
+      el('div', { className: 'title' }, el('button', { className: 'about' }, el('b', { textContent: title(s) }), el('span', { textContent: `${many(n('sure'), 'card')}${mixed(s) ? gone && !single(s) ? `, ${gone} empty` : '' : `, ${gone} missing`}` }), unsure ? el('span', { className: 'ask', textContent: `, ${unsure} to check` }) : null, fresh.has(s.id) && whereTo(s) ? el('span', { className: 'in', textContent: `In ${whereTo(s)}` }) : null),
         s.out && news(s) ? el('button', { className: 'add', textContent: addable(s) ? 'Add' : 'Correct', ariaLabel: addable(s) ? `Add ${many(addable(s), 'card')} to My Collection` : CORRECT, onclick: e => { e.stopPropagation(); addPages([s]); } }) : null),
       el('div', { className: 'strip' }, ...order.map(([i, x]) => slotCard(x) || x.status === 'check' ? el('button', { className: `${x.status}${s.out && added(x) ? ' in' : ''}`, onclick: e => { e.stopPropagation(); fix(s, i); } }, mini(x)) : null)));
     drawn.set(s, { key, item });
@@ -1821,11 +1849,21 @@ $('layout').onclick = e => {
 };
 keepZoom({ get: settings.get, set: save }); useLayout(auto ? AUTO : layout);
 function drawCollect() {
-  const f = collect ? filingInto() : null;
+  const f = collect ? filingInto() : null, d = deckInto(), of = d && FORMATS[d.format].size, note = $('toDeck').lastElementChild;
+  $('toDeck').ariaChecked = String(!!d); note.hidden = !d; note.textContent = d ? `${d.name}, ${deckSize(d)}${of ? `/${of}` : ''}` : '';
   $('collect').ariaChecked = String(collect); $('toFolder').ariaChecked = String(!!f); $('toFolder').lastElementChild.textContent = f?.name || ''; $('toFolder').lastElementChild.hidden = !f;
 }
 const collecting = on => { collect = on; save('collect', on ? 1 : 0); }, fileInto = id => { filing = id; id ? settings.set('toFolder', id) : settings.remove('toFolder'); };
-$('collect').onclick = () => { collecting(!collect); if (!collect) fileInto(null); drawCollect(); toast(collect ? 'On: what you scan goes straight into My Collection.' : 'Off: what you scan is only shown, until you add it.'); };
+$('collect').onclick = () => { collecting(!collect); if (!collect) { fileInto(null); if (deckInto()?.from === 'mine') buildInto(null); } drawCollect(); toast(collect ? 'On: what you scan goes straight into My Collection.' : 'Off: what you scan is only shown, until you add it.'); };
+const buildInto = id => { building = id; id ? settings.set('toDeck', id) : settings.remove('toDeck'); };
+// Which deck scans go into. One of cards you own needs them in the collection too; one in free form does not.
+$('toDeck').onclick = () => {
+  if (deckInto()) { buildInto(null); drawCollect(); return toast('Off: what you scan goes into no deck.'); }
+  const choose = d => { if (d.from === 'mine') collecting(true); buildInto(d.id); drawCollect(); dlg.close(); toast(`On: what you scan goes into ${d.name}${d.from === 'mine' ? ' and My Collection' : ''}.${identity(d) == null ? '' : ' Only cards in the colors of your commander.'}`); }, list = [...builder.all()].sort((a, b) => b.at - a.at);
+  show('Which deck?', null, el('p', { className: 'note', textContent: list.length ? 'What you scan goes in there. With a commander, only cards in its colors do.' : 'You have no decks yet. Make one in the Deck Builder first.' }),
+    el('div', { className: 'opts' }, ...list.map(d => { const face = d.cards.find(c => d.lead.includes(c.id)), of = FORMATS[d.format].size; return el('button', { className: 'opt', onclick: () => choose(d) }, face?.img ? el('img', { src: face.img, alt: '' }) : null, el('span', {}, d.name, el('small', { textContent: `${FORMATS[d.format].name}, ${of ? `${deckSize(d)} of ${of}` : many(deckSize(d), 'card')}${d.format === 'commander' ? face ? `, ${front(face)}` : ', no commander yet, so every color goes in' : ''}` }))); })),
+    el('div', { className: 'row' }, el('button', { className: list.length ? '' : 'primary', textContent: 'Open the Deck Builder', onclick: () => { dlg.close(); if (cameraOn()) $('camStop').click(); goIn('decks'); } })));
+};
 // A folder is for cards you own, so what goes into one goes into the collection as well.
 $('toFolder').onclick = () => {
   if (collect && filingInto()) { fileInto(null); drawCollect(); return toast('Off: what you scan goes into My Collection, but into no folder.'); }
@@ -1835,7 +1873,6 @@ $('toFolder').onclick = () => {
     el('div', { className: 'opts' }, ...folders.map(f => el('button', { className: 'opt', onclick: () => choose(f) }, el('span', {}, f.name, el('small', { textContent: many(f.cards.length, 'card') }))))),
     el('form', { className: 'row', onsubmit: e => { e.preventDefault(); const { list, folder: f } = shelf.make(folders, name.value); if (!f) name.focus(); else if (keepFolders(list)) choose(f); } }, name, el('button', { className: folders.length ? '' : 'primary', textContent: 'Create' })));
 };
-drawCollect();
 $('trayAdd').onclick = () => addPages(onlyShown()); $('trayClear').onclick = askClear;
 signal.start(toast, settings, valueIn); tricks.start(toast, settings);
 $('shoot').onclick = () => { const photo = grab(SHARP); if (photo) signal.photo(take(photo, photo.width, photo.height).read); };
@@ -1897,7 +1934,7 @@ $('home').onclick = () => history.state?.inside ? history.go(-(history.state.dep
 addEventListener('popstate', () => { const to = history.state?.inside, now = to || history.state?.dialog; if (!now && !atMenu()) goOut(); else if (to && (atMenu() || to !== part)) goIn(to, false); else if (to === 'decks') builder.show(); });
 life.start();
 // What the Deck Builder needs of the rest: your cards and their prices, and the window
-builder.start({ mine: async () => { await loadLibrary(); return library.sets.flatMap(s => s.cards.filter(total).map(card => ({ card, n: total(card) }))); }, usd: c => mineOf(c).usd ?? cheapest(usdOf(c)), own: mineOf, rate: () => rate, freshRate, cad, money, prices: fetchCardPrices, show, close: () => dlg.close(), toast });
+builder.start({ mine: async () => { await loadLibrary(); return library.sets.flatMap(s => s.cards.filter(total).map(card => ({ card, n: total(card) }))); }, usd: c => mineOf(c).usd ?? cheapest(usdOf(c)), own: mineOf, rate: () => rate, freshRate, cad, money, prices: fetchCardPrices, show, close: () => dlg.close(), toast, changed: drawCollect }); drawCollect();
 if (memory?.getItem(INSIDE) && !life.isOpen()) goIn(['shops', 'decks'].find(k => k === memory.getItem(INSIDE)) || 'scan', !history.state?.inside && !history.state?.dialog);
 
 (async () => {

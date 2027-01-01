@@ -45,3 +45,8 @@ test('decks are in the backup, and an old backup has none', async () => {
   const { saveBackup, readBackup } = await import('../js/backup.js'), d = deck('all', 'commander', ['jin', 1], ['isle', 9]), file = more => saveBackup({ sets: [], scans: [], owned: [], ...more }, { made: 1, day: 'today', address: 'https://x/' });
   assert.deepEqual((await readBackup(await file({ decks: [d] }))).decks, [d]); assert.deepEqual((await readBackup(await file({}))).decks, []);
 });
+test('what may go in straight from the scanner', () => {
+  const have = () => 1; let d = D.lead(deck('all', 'commander', ['jin', 1]), 'id-jin'); assert.deepEqual(['seas', 'ring', 'isle', 'bolt', 'rats', 'jin'].map(k => D.refused(d, e(k), have)), [null, null, null, 'colors', 'colors', 'enough']);
+  d = D.put(d, e('ring'), 1); assert.equal(D.refused(d, e('ring'), have), 'enough'); d = D.put(d, e('isle'), 30); assert.equal(D.refused(d, e('isle'), have), null);
+  assert.equal(D.refused(deck('all', 'commander', ['ring', 1]), e('bolt'), have), null, 'no commander yet: any color'); assert.equal(D.refused(deck('all', 'standard', ['bolt', 3]), e('bolt'), have), null); assert.equal(D.refused(deck('all', 'standard', ['bolt', 4]), e('bolt'), have), 'enough'); assert.equal(D.refused(deck('mine', 'free', ['bolt', 1]), e('bolt'), have), 'enough'); assert.equal(D.refused(deck('all', 'free', ['bolt', 9]), e('bolt'), have), null);
+});

@@ -25,9 +25,9 @@ let lands = null; const basics = async () => {
 
 function keep(list) {
   try { settings.set('decks', JSON.stringify(list)); } catch { app.toast('Not saved: your phone is out of storage space.'); return false; }
-  decks = list; return true;
+  decks = list; app.changed(); return true;
 }
-const byId = id => decks.find(d => d.id === id), change = d => keep(decks.map(o => o.id === d.id ? d : o));
+export const byId = id => decks.find(d => d.id === id), change = d => keep(decks.map(o => o.id === d.id ? d : o));
 export const all = () => decks, setAll = list => { keep(list); if (!root.hidden) show(); };
 const step = more => { history.pushState({ inside: 'decks', depth: (history.state?.depth || 1) + 1, ...more }, ''); show(); }, back = () => history.back();
 
@@ -45,8 +45,10 @@ function stepper(id, c, after) {
 }
 const owns = (d, c) => { if (D.isBasic(c)) return 'Always available'; const n = have(D.front(c)); return n ? `You have ${n}` : d.from === 'all' ? 'Not in your collection' : 'Not in your collection any more'; };
 function row(d, c, f, after) {
+  // What a card of your own is worth stands large beside its picture; of the others the price is only in the small line
+  const mine = !D.isBasic(c) && have(D.front(c)) > 0, n = D.inside(d, c)?.n || 0, each = app.money(app.cad(c.usd));
   const info = el('button', { className: 'dkCard', onclick: () => card(d.id, c, after) }, c.img ? el('img', { src: c.img, alt: '', loading: 'lazy' }) : el('span', { className: 'dkNone' }),
-    el('span', { className: 'dkAbout' }, el('b', {}, D.front(c), ' ', cost(c)), el('small', { textContent: c.type }), f === undefined ? null : words(textOf(f)), el('small', { className: have(D.front(c)) ? 'dkOwn' : '', textContent: [owns(d, c), D.isBasic(c) ? '' : app.money(app.cad(c.usd))].filter(Boolean).join(', ') })));
+    el('span', { className: 'dkAbout' }, el('b', {}, D.front(c), ' ', cost(c)), mine ? el('strong', { className: 'dkWorth', textContent: n > 1 && f === undefined && c.usd != null ? `${n} \u00d7 ${each}` : each }) : null, el('small', { textContent: c.type }), f === undefined ? null : words(textOf(f)), el('small', { className: mine ? 'dkOwn' : '', textContent: [owns(d, c), D.isBasic(c) || mine ? '' : each].filter(Boolean).join(', ') })));
   return el('div', { className: 'dkRow' }, info, stepper(d.id, c, after));
 }
 // A card by itself, with its text
@@ -141,6 +143,16 @@ function add(d) {
   total(); soon(0);
   return [head(d.name, faces(d), sum), el('div', { className: 'dkFind' }, q, pips, el('div', { className: 'dkBar' }, kind, legal)), say, box];
 }
+
+// ---------- "To Deck" of the scanner ----------
+// Puts scanned cards into a deck. list: [{ facts, img, usd }]. Gives for each null, or why it stays out (see refused in deck.js).
+export async function takeIn(id, list) {
+  mine = null; count = await owned().catch(() => count); const out = [];
+  for (const { facts, img, usd } of list) { const d = byId(id); if (!d) { out.push('gone'); continue; } const c = D.entry(facts, img, usd), no = D.refused(d, c, have); if (!no) change(D.put(d, c, 1, have)); out.push(no); }
+  return out;
+}
+// Takes one of a card out again, because the scan turned out to be another one.
+export const takeBack = (id, name) => { const d = byId(id), c = d && D.inside(d, { name }); if (c) change(D.put(d, c, -1)); };
 
 // Draws the screen that the history says.
 let drawn = '';
