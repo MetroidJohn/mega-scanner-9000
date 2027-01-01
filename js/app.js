@@ -1448,7 +1448,7 @@ async function lackingCards(say) {
   const out = new Map(), mine = s => s.cards.filter(total), sets = [...library.sets].sort((a, b) => mine(b).length - mine(a).length).slice(0, 20);
   for (const [n, s] of sets.entries()) {
     say(`Checking set ${n + 1} of ${sets.length}\u2026`);
-    const list = s.part ? await listCards(s.code, online).catch(() => { online = false; return null; }) : s;
+    const list = s.part ? await listCards(s.code, online, 700).catch(() => { online = false; return null; }) : s;
     if (!list || list.cards.length > 700) continue;
     out.set(s.code, lackOf(list.cards, mine(s), c => s.part ? cad(cheapest(list.usd[c.id])) : price(c)));
   }

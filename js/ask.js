@@ -17,12 +17,14 @@ export async function fetchOk(url, retries = 3, limit = 2e4, more = {}) {
   }
 }
 
-export const fetchCards = (code, retries, limit) => search(`e:${code}`, 'order=set&include_extras=true&include_variations=true', retries, limit);
-export async function search(q, how, retries, limit) {
+export const fetchCards = (code, retries, limit, most) => search(`e:${code}`, 'order=set&include_extras=true&include_variations=true', retries, limit, most);
+// most: with more cards than that, it gives null right after the first answer, which says how many there are.
+export async function search(q, how, retries, limit, most = Infinity) {
   const cards = [];
   let url = `${API}/cards/search?q=${encodeURIComponent(q)}&unique=prints&${how}`;
   while (url) {
     const page = await (await fetchOk(url, retries, limit)).json();
+    if (page.total_cards > most) return null;
     cards.push(...page.data);
     url = page.has_more ? page.next_page : null;
   }
@@ -45,14 +47,15 @@ export const toPrices = cards => Object.fromEntries(cards.map(({ id, prices: p =
 export const cheapest = usd => { const p = (usd || []).slice(0, 2).filter(v => v != null); return p.length ? Math.min(...p) : null; };
 
 // Only what is in a set, without the fingerprints that scanning needs: { cards, usd }. It is kept for a week. ask: false takes only a list that is
-// on the phone already, or null.
-export async function listCards(code, ask = true) {
+// on the phone already, or null. most: a set with more cards, like The List with its thousands, gives null, and that is kept as well.
+export async function listCards(code, ask = true, most = Infinity) {
   const box = await caches.open('set-lists').catch(() => null), key = `https://set-lists/${code}`, old = await box?.match(key).then(r => r?.json()).catch(() => null);
-  if (!ask || (old && Date.now() - old.at < 7 * 864e5)) return old || null;
+  const fits = l => l.cards.length <= most ? l : null, known = old && (!old.tooMany || most <= old.tooMany);
+  if (!ask || (known && Date.now() - old.at < 7 * 864e5)) return old && !old.tooMany ? fits(old) : null;
   try {
-    const cards = await fetchCards(code, 1, 8e3), list = { at: Date.now(), cards: cards.map(asCard), usd: toPrices(cards) };
-    await box?.put(key, new Response(JSON.stringify(list))).catch(() => {}); return list;
-  } catch (e) { if (old) return old; throw e; }
+    const cards = await fetchCards(code, 1, 8e3, most), list = cards ? { at: Date.now(), cards: cards.map(asCard), usd: toPrices(cards) } : { at: Date.now(), tooMany: most };
+    await box?.put(key, new Response(JSON.stringify(list))).catch(() => {}); return cards && list;
+  } catch (e) { if (old && !old.tooMany) return fits(old); throw e; }
 }
 
 // Canadian dollars per US dollar, from the European Central Bank's daily rates.
