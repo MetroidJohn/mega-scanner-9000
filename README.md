@@ -26,7 +26,7 @@ Selected cards can also be removed, for example because you traded them away. Al
 
 If your binder is sorted by number, you can also open its set. Then the app shows which cards are missing, and where to get them.
 
-Open any card, and below its graph you see which of eleven Canadian shops have that very printing in stock, live, the cheapest with shipping to Ontario first. Shop Search, a part of its own on the menu, does the same for any card by its name, and finds the cheapest booster boxes and Commander decks.
+Open any card, and below its graph you see which of eleven Canadian shops have that very printing in stock, live, those in your province first, each by the price with shipping there. Shop Search, a part of its own on the menu, does the same for any card by its name, and finds the cheapest booster boxes and Commander decks.
 
 Hold the phone flat above the page. Tilt it slightly if there is glare, and turn on the flashlight if the phone's shadow falls on the page. For "Auto", 25 to 40 cm above the cards is best, not tilted by more than about 30 degrees. Cards that are half covered are captured as soon as they lie free, and those at the edge of the screen once most of them is in the picture.
 
@@ -82,7 +82,7 @@ The Actions of this repository prepare what the app reads, each in a branch of i
 - `lists`: which product lists of each shop hold its Magic boxes and decks, once a day, by `tools/find_lists.mjs`.
 - `cards`: which product page each shop has for each Magic card, once a week, by `tools/find_cards.mjs`, from the lists of pages that the shops publish for search engines.
 
-Shop Search finds the cheapest sealed box or Commander deck of a set, delivered to Ontario. It reads the 18 shops that publish their lists for other pages and whose terms allow it, and has links to 48 more (`js/boxshops.js`). Prices are a guide.
+Shop Search finds the cheapest sealed box or Commander deck of a set, delivered to you. "Change" at its top chooses the country, and in Canada, the United States and Australia the province or state: shops there come first, then the rest of the country. In Canada it reads the 18 shops that publish their lists for other pages and whose terms allow it, and has links to 48 more. In the other countries there are only links: most shops forbid programs to read their pages, and the few that do not are still to be checked. Each country's shops are in a file of their own, `js/shops-ca.js` and so on; `js/places.js` explains what is in them, and how to switch a shop on. Delivery prices for a province are only shown where the shop states them. Prices are a guide.
 
 A single card is looked up at the shop itself when you open it: with the `cards` branch the app knows the pages that can be this printing, and the code on the product, which has the set and the number, says whether it is (`js/cardshops.js`). Shipping costs are from the shops' own pages, December 2026.
 

@@ -1,53 +1,17 @@
-// Sealed boxes and Commander decks at Canadian shops: which shops are read, and how their product titles are
-// matched to a set's products.
+// Sealed boxes and Commander decks: what a shop has, what it costs with delivery, and how product titles are
+// matched to a set's products. The shops themselves are in shops-xx.js, a file for each country (places.js).
 //
-// Shops listed here publish their product lists for other web pages to read, and their terms do not forbid
-// automated reading (checked December 2026). Shops whose terms do forbid it only ever get a link.
-// Lists are read when Box Search is opened, straight from the shop, and kept for a few hours. Most shops add a list for each new
-// set, so tools/find_lists.mjs looks once a day for the ones that are needed. `lists` here is what is read without its answer.
-//
-// Delivery is to Ontario, from each shop's own shipping page: `free` is the order size that ships free,
-// `fee` the flat price below that. Without a `fee` the shop works it out at checkout.
-export const ASSUMED_FEE = 17; // top of L'Atelier's stated $8 to $17 for one box, used only to rank shops without a flat fee
-export const SHOPS = [
-  { name: "L'Atelier TCG", city: 'Laval', site: 'https://ateliertcg.com', html: ['/en/magic/booster-boxes/', '/en/magic/collector-booster-boxes/', '/en/magic/bundles/', '/en/magic/commander-decks/'] },
-  { name: 'Rémi Card Trader', city: 'Saint-Hubert', site: 'https://remicardtrader.ca', lists: ['cartes-magic-the-gathering'], free: 175, fee: 15 },
-  { name: 'Zone 151', city: 'Victoriaville', site: 'https://zone151.ca', lists: ['magic-booster-display', 'magic-collector-booster-box', 'magic-draft-booster', 'magic-commander-deck', 'magic-bundles', 'magic1'], free: 200 },
-  { name: 'Taps Games', city: 'Alberta', site: 'https://tapsgames.com', lists: ['mtg-sealed-boxes', 'magic-the-gathering-commander-sealed-product', 'mtg-aetherdrift'], free: 75 },
-  { name: 'Top Shelf', city: 'Oakville', site: 'https://topshelfco.ca', lists: ['magic-the-gathering-mtg'], free: 249 },
-  { name: 'A & C Games', city: 'Toronto', site: 'https://acgamesonline.com', lists: ['magic-the-gathering-sealed-product', 'mtg-sealed-commander-decks'], free: 170 },
-  { name: 'La Pioche', city: 'Québec City', site: 'https://boutiquelapioche.com', lists: ['magic-the-gathering-produits-scelles'], free: 150, fee: 16.99 },
-  { name: 'Le Coin du Jeu', city: 'Quebec', site: 'https://www.lecoindujeu.ca', lists: ['booster-boxes-and-bundles', 'commander-decks', 'magic-the-gathering-sealed-canada'], free: 150, fee: 20 },
-  { name: 'House of Cards', city: 'Abbotsford, BC', site: 'https://houseofcards.ca', lists: ['booster-boxes', 'bundles', 'commander-preconstructed-decks'] },
-  { name: 'La Boîte Mystère', city: 'Laval', site: 'https://laboitemystere.com', lists: ['mtg-booster-box', 'mtg-pre-order', 'magic-single', 'mtg-commander-decks', 'mtg-star-trek', 'the-hobbit-mtg', 'mtg-marvel-super-heroes', 'magic-the-gathering-teenage-mutant-ninja-turtles', 'spiderman-mtg', 'avatar-mtg', 'final-fantasy-mtg', 'reality-fracture', 'lorwyn-eclipsed', 'secrets-of-strixhaven'], free: 450 }, // its site does not name provinces; a customer confirmed Ontario
-  { name: 'GameZilla', city: 'Saint John', site: 'https://gamezilla.ca', lists: ['sealed-mtg-all-products', 'collector-booster-box', 'mtg-commander-decks'] },
-  { name: 'Collect-Edition', city: 'Candiac', site: 'https://collect-edition.com', lists: ['gaming-magic-the-gathering-booster-boxes', 'gaming-magic-the-gathering-bundle', 'gaming-magic-the-gathering-preconstructed-decks-commander-edh', 'pre-order-magic-the-gathering'], free: 800, fee: 19.99 },
-  { name: 'Cardboard Memories', city: 'Brampton', site: 'https://www.cardboardmemories.ca', lists: ['magic-the-gathering-boxes', 'magic-the-gathering-decks', 'magic-the-gathering'], free: 199.99 },
-  { name: 'EA Collectibles', city: 'London', site: 'https://www.eacollectibles.com', lists: ['mtg-sealed-products', 'mtg-booster-box', 'mtg-collector-booster', 'mtg-bundle', 'mtg-commanders', 'mtg-pre-orders'], free: 200 },
-  { name: 'La Crypte', city: 'Saguenay', site: 'https://cryptmtg.com', lists: ['mtg-scelle', 'mtg-preconstruits', 'mtg-precommandes'], free: 200 },
-  { name: 'Heroes World', city: 'Richmond Hill', site: 'https://heroesworld.ca', lists: ['magic-the-gathering', 'mtg-preorders'] },
-  { name: 'TPM', city: 'Québec City', site: 'https://boutique-tpm.com', lists: ['cartes-cartes-de-magic'], fee: 14.9 },
-];
-export const FACE_TO_FACE = { name: 'Face to Face', city: 'Toronto, Montreal', site: 'https://facetofacegames.com', free: 200 };
+// Lists are read when Shop Search is opened, straight from the shop, and kept for a few hours.
+import { COUNTRIES, ONTARIO, termsFor } from './places.js';
 
-// Shops that also sell sealed Magic and deliver, but are only linked: their terms do not allow automated reading, or their pages do not permit
-// it (checked December 2026). By region: [name, city, the address of a search, to which the words are added].
-const find = site => `https://${site}/search?q=`, find2 = site => `https://${site}/products/search?q=`;
-export const LINKS = [
-  ['Ontario', [['401 Games', 'Toronto', find('store.401games.ca')], ['Atlas Collectables', 'Waterloo', find2('www.atlascollectables.com')], ['Black Knight Games', 'Hamilton', find('blackknightgames.ca')], ['Board Game Bliss', 'Toronto', find('www.boardgamebliss.com')], ['Brimstone Games', 'Windsor', find('brimstonegames.ca')], ['Chimera Gaming', 'Kitchener', find('chimeragamingonline.com')],
-    ['Danireon', 'Ottawa', find('www.danireon.com')], ['Deck Out Gaming', 'Oshawa', find('deckoutgaming.ca')], ['Destination Retro', 'Chatham', find('destinationretro.ca')], ['Dolly’s', 'Toronto', find2('www.dollys.ca')], ['Empire Trading', 'Ottawa', find('www.empiretradings.com')], ['Enter the Battlefield', 'Newmarket', find('enterthebattlefield.ca')], ['Game Knight', 'London', find('www.gameknightleagues.com')], ['GT Games', 'Carleton Place', find('gtgames.ca')],
-    ['Hairy Tarantula', 'Toronto', find('hairyt.com')], ['Hobbiesville', 'Ottawa and Toronto', find('www.hobbiesville.com')], ['J&J Cards', 'Waterloo', 'https://shop.jjcards.com/search.asp?keyword='], ['Legends Warehouse', 'Vaughan', find('legendswarehouse.ca')], ['OMG Games', 'Barrie', find('omggames.ca')], ['Ryujin Hobbies', 'Kemptville', find('ryujinhobbies.ca')], ['Sequence Gaming', 'Brampton', find2('www.sequencecomics.ca')], ['Skyfox Games', 'Oshawa', find('skyfoxgames.com')],
-    ['The CG Realm', 'Windsor', find('www.thecgrealm.com')], ['Tistaminis', 'Hamilton', find('tistaminis.com')], ['Titan Toyz', 'Toronto', find('titantoyz.com')], ['Untouchables', 'Mississauga', find('untouchables.ca')], ['Wizard’s Tower', 'Ottawa', find('wizardtower.com')]]],
-  ['Québec', [['Abyss', 'Montréal', find('abyssgamestore.ca')], ['Always Games', 'Laval', find('alwaysgames.ca')], ['Card Brawlers', 'Montréal', find('cardbrawlers.com')], ['Carta Magica', 'Montréal', 'https://www.cartamagica.com/products/search?q='], ['Multivers', 'Sainte-Anne-des-Plaines', find('www.multivers.ca')], ['Multizone', 'Gatineau', find('multizone.ca')], ['The Mythic Store', 'Québec City', find('themythicstore.com')], ['Topdeck Hero', 'Montréal', find2('www.topdeckhero.com')]]],
-  ['The rest of Canada', [['Boardgames.ca', 'St. Albert', find2('boardgames.ca')], ['Border City Games', 'Lloydminster', find('bordercitygames.ca')], ['Desert City Games', 'Kamloops', find('www.desertcitygamestcg.ca')], ['Everything Games', 'Victoria', find('www.everythinggames.ca')], ['Exor Games', 'Charlottetown', find('exorgames.com')], ['Fusion Gaming', 'Winnipeg', find('fusiongamingonline.com')], ['GameKnight', 'Winnipeg', find('gameknight.ca')], ['GamesLand', 'Edmonton', find('gamesland.ca')], ['P-Rex Hobby', 'Richmond, BC', find('www.prexhobby.com')]]],
-  ['Big stores', [['Amazon', '', 'https://www.amazon.ca/s?k='], ['Best Buy', '', 'https://www.bestbuy.ca/en-ca/search?search='], ['eBay', '', 'https://www.ebay.ca/sch/i.html?_nkw='], ['Google Shopping', '', 'https://www.google.ca/search?tbm=shop&q=']]],
-];
-
-// What one box costs with delivery to Ontario. `total` ranks shops; `text` says how it was worked out.
-export function delivered(shop, price) {
-  if (shop.free && price >= shop.free) return { total: price, text: 'free delivery' };
-  if (shop.fee) return { total: price + shop.fee, text: `$${(price + shop.fee).toFixed(2)} with delivery` };
-  return { total: price + ASSUMED_FEE, text: `about $${Math.round(price + ASSUMED_FEE)} with delivery` };
+// What one box costs delivered to this place, in its currency: `into` turns the shop's prices into that. `total` ranks shops; `text` says how it was worked out.
+// A price of delivery that is not known for this province is never guessed in the text; it only counts for the order.
+export function delivered(shop, price, place = ONTARIO, into = v => v) {
+  const t = termsFor(shop, place), c = COUNTRIES[place.country], sum = v => c.sign + v.toFixed(c.digits ?? 2);
+  if (t?.free && price >= t.free) return { total: into(price, shop), text: 'free delivery' };
+  if (t?.fee) { const total = into(price + t.fee, shop); return { total, text: `${sum(total)} with delivery` }; }
+  if (t && place.country === 'CA' && place.region === 'ON') return { total: price + c.parcel, text: `about $${Math.round(price + c.parcel)} with delivery` };
+  return { total: into(price, shop) + Math.max(c.parcel, (!shop.away && shop.fee) || 0), text: 'delivery worked out at checkout' };
 }
 
 // ---------- reading a shop ----------
@@ -56,9 +20,12 @@ const unescape = s => s.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(n)).
 
 // Entries are [title, price, can be ordered, address, note]. The note says when it is not simply on the shelf. Shopify
 // tags are no guide: some shops leave "pre-order" on products that came out long ago.
-export function fromShopify(products, site) {
-  return products.flatMap(p => (p.variants || []).map(v => [v.title && !/^(default title|new|neuf)$/i.test(v.title) ? `${p.title || ''} / ${v.title}` : p.title || '', +v.price, !!v.available,
-    `${site}/products/${p.handle}`, /pre-?\s?order|pr[eé]-?\s?commande/i.test(p.title) ? 'pre-order' : '']));
+// A shop in Germany marks its cards with "DE" and "EN", which elsewhere can be other words, like the French "de".
+const german = s => s.replace(/\bDE\b|\b[Dd]eutsch\w*/g, 'German').replace(/\b[Ee]nglisch\w*/g, 'English').replace(/\b[Jj]apanisch\w*/g, 'Japanese');
+export function fromShopify(products, site, country) {
+  const say = country === 'DE' ? german : s => s;
+  return products.flatMap(p => (p.variants || []).map(v => [say(v.title && !/^(default title|new|neuf)$/i.test(v.title) ? `${p.title || ''} / ${v.title}` : p.title || ''), +v.price, !!v.available,
+    `${site}/products/${p.handle}`, /pre-?\s?order|pr[eé]-?\s?commande|vorbestell/i.test(p.title) ? 'pre-order' : '']));
 }
 export function fromAtelier(page, site) {
   return [...page.matchAll(/<a class="card" href="(\/en\/product\/[^"]+)"[\s\S]*?<\/a>/g)].flatMap(([card, href]) => {
@@ -90,11 +57,11 @@ export async function readShop(shop, lists = shop.lists || []) {
     while (next < lists.length) {
       const list = lists[next++];
       for (let n = 1; n < 5; n++) {
-        // country=CA matters: seen from another country, these shops answer in that currency and hide products.
-        const r = await get(`${shop.site}/collections/${list}/products.json?limit=250&page=${n}&country=CA`);
+        // The shop's own country matters: seen from another one, shops answer in that currency and hide products.
+        const r = await get(`${shop.site}/collections/${list}/products.json?limit=250&page=${n}&country=${shop.country || 'CA'}`);
         if (r.status === 404) break; // the shop took this list down
         const { products } = await r.json();
-        out.push(...fromShopify(products, shop.site));
+        out.push(...fromShopify(products, shop.site, shop.country));
         if (products.length < 250) break;
       }
     }

@@ -2,6 +2,7 @@
 //   magic.wizards.com/en/news/announcements/commander-brackets-beta-update-december-14-2026 and magic.wizards.com/en/formats/commander
 // They go by certain cards, not by an average: how many Game Changers there are and of which kind, extra turns, two-card combos and mass land denial. How a deck
 // is meant to play counts for more than that, which no list can tell. The next changes are announced for 8 March 2027.
+import { COMBOS } from './combos.js';
 export const BRACKETS = { 1: 'Exhibition', 2: 'Battlecruiser', 3: 'Clash', 4: 'High-Power', 5: 'Unlimited' }, RULES_OF = 'December 2026';
 const list = t => t.split('|');
 // The Game Changers in their five categories, as they are on that page. New ones are told by what Scryfall says about a card (`gc`, see entry in deck.js).
@@ -18,8 +19,6 @@ const DENIAL = list("Apocalypse|Armageddon|Back to Basics|Balancing Act|Bearer o
 // Those that hit the lands of one color. Nothing official is said about them and the lists of players differ, so they only get a word, and no bracket
 const ONE_COLOR = list('Acid Rain|Boil|Boiling Seas|Choke|Conversion|Curse of Marit Lage|Flashfires|Glaciers|Stench of Evil|Tsunami');
 const TURNS = list("Alchemist's Gambit|Alrund's Epiphany|Beacon of Tomorrows|Capture of Jingzhou|Chance for Glory|Expropriate|Final Fortune|Ichormoon Gauntlet|Karn's Temporal Sundering|Last Chance|Lighthouse Chronologist|Magistrate's Scepter|Magosi, the Waterveil|Medomai the Ageless|Nexus of Fate|Notorious Throng|Part the Waterveil|Plea for Power|Regenerations Restored|Rise of the Eldrazi|Sage of Hours|Savor the Moment|Search the City|Second Chance|Seedtime|Stitch in Time|Temporal Extortion|Temporal Manipulation|Temporal Mastery|Temporal Trespass|Time Sieve|Time Stretch|Time Warp|Timestream Navigator|Twice Upon a Time|Ugin's Nexus|Walk the Aeons|Wanderwine Prophets|Warrior's Oath|Wormfang Manta");
-// The two-card combo that page names. All others are only known to whoever built the deck.
-const COMBOS = [["Thassa's Oracle", ['Demonic Consultation', 'Tainted Pact']]];
 // Whether a text gives its owner an extra turn, for cards that are newer than the list. Planeswalkers do not count: that page calls Ral Zarek's last ability fine.
 export const givesTurn = text => /(^|[.,:\u2014\n"]\s*|\bthen |\byou may |\byou )take (an|two|three|x|that many) extra turns?\b|\btarget player takes (an|two|three) extra turns?\b/im.test(text || '');
 const face = c => c.name.split(' // ')[0], kindOf = name => Object.keys(CHANGERS).find(k => CHANGERS[k].includes(name));
@@ -35,12 +34,13 @@ export function mark(c) {
 // The bracket of a deck: { least, why }, with the reasons as sentences. combo: its owner says that it has a two-card combo.
 export function bracketOf(cards, combo = false) {
   const has = what => cards.filter(c => mark(c)?.what === what), named = l => l.map(face).join(', '), many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`, why = [], names = new Set(cards.map(face));
-  const changers = has('Game Changer'), fast = changers.filter(c => mark(c).kind === 'Fast mana'), turns = has('Extra turn'), denial = has('Mass land denial'), one = has('Hits the lands of one color'), pair = COMBOS.flatMap(([a, l]) => names.has(a) ? l.filter(b => names.has(b)).map(b => `${a} and ${b}`) : []); let least = 2;
+  const changers = has('Game Changer'), fast = changers.filter(c => mark(c).kind === 'Fast mana'), turns = has('Extra turn'), denial = has('Mass land denial'), one = has('Hits the lands of one color'), found = COMBOS.filter(([a, b]) => names.has(a) && names.has(b)), sure = found.filter(c => !c[3]), maybe = found.filter(c => c[3]), say = l => l.map(([a, b, does]) => `${a} and ${b}, ${does[0].toLowerCase()}${does.slice(1)}`).join('; '); let least = 2;
   const need = (n, text) => { least = Math.max(least, n); why.push({ least: n, text }); };
   if (denial.length) need(5, `Mass land denial: ${named(denial)}.`);
   if (changers.length) need(changers.length > 6 ? 5 : changers.length > 3 ? 4 : 3, `${many(changers.length, 'Game Changer')}: ${named(changers)}.`);
   if (fast.length) need(fast.length > 3 ? 5 : 4, `${many(fast.length, 'Game Changer is', 'Game Changers are')} permanent fast mana: ${named(fast)}.`);
-  if (pair.length || combo) need(4, `A two-card combo${pair.length ? `: ${pair.join('; ')}` : ', as you said'}.`);
+  if (sure.length || combo) need(4, sure.length ? `${sure.length === 1 ? 'A two-card combo' : `${sure.length} two-card combos`}: ${say(sure)}.` : 'A two-card combo, as you said.');
+  if (maybe.length) need(1, `Maybe a two-card combo: ${say(maybe)}. If you mean to use it, tick the box below.`);
   if (turns.length) need(turns.length > 1 ? 4 : 2, `${many(turns.length, 'extra-turn card')}: ${named(turns)}.${turns.length === 1 ? ' One is fine in every bracket, unless you use it again and again.' : ''}`);
   if (one.length) need(1, `${named(one)}: hits the lands of one color. Many players count that as land denial, so ask at the table.`);
   return { least, why: why.sort((a, b) => b.least - a.least) };

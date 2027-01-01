@@ -4,7 +4,8 @@
 //   node tools/find_lists.mjs boxes.json yesterday.json > lists.json      { shop name: [list, ...] }
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { SHOPS, bySet, indexSets, fromShopify, matchBox, matchDeck } from '../js/boxshops.js';
+import { COUNTRIES, everyShop } from '../js/places.js';
+import { bySet, indexSets, fromShopify, matchBox, matchDeck } from '../js/boxshops.js';
 
 const MAGIC = /mtg|magic|commander|booster|sealed|scell|bundle|display|pre-?order|pr[eé]-?commande|collector|draft|precon/i;
 const OTHER = /pok[eé]mon|yu-?gi|lorcana|one[- ]?piece|digimon|weiss|dragon ?ball|flesh|star ?wars|riftbound|union arena|gundam|keyforge|vanguard|sorcery|altered|warhammer 40|board ?game|jeux? de soci|puzzle|paint|dice|figur|funko|manga|hockey|baseball|basketball|topps|panini|sport/i;
@@ -48,9 +49,9 @@ export const setNames = (sets, since) => [...new Set(sets.filter(s => s.date > s
 
 async function survey(shop, index, released, sets) {
   const lately = new Date(Date.now() - 400 * 864e5).toISOString().slice(0, 10);
-  const found = [], lists = [];
+  const found = [], lists = [], rate = COUNTRIES[shop.country].usd;
   for (let page = 1; page < 9; page++) {
-    const { collections = [] } = await ask(`${shop.site}/collections.json?limit=250&page=${page}&country=CA`);
+    const { collections = [] } = await ask(`${shop.site}/collections.json?limit=250&page=${page}&country=${shop.country}`);
     found.push(...collections);
     if (collections.length < 200) break;
   }
@@ -63,10 +64,10 @@ async function survey(shop, index, released, sets) {
     const hits = [];
     let cost = 0;
     for (let page = 1; page < 4; page++) {
-      const { products = [], size } = await ask(`${shop.site}/collections/${handle}/products.json?limit=250&page=${page}&country=CA`);
+      const { products = [], size } = await ask(`${shop.site}/collections/${handle}/products.json?limit=250&page=${page}&country=${shop.country}`);
       cost += 8 + size / 6e3; // a request, and what its answer weighs
-      for (const e of fromShopify(products, shop.site)) {
-        const m = e[0] && e[1] >= 20 && (matchBox(e, index, 1.4) || matchDeck(e, index, 1.4));
+      for (const e of fromShopify(products, shop.site, shop.country)) {
+        const m = e[0] && e[1] >= 20 && (matchBox(e, index, rate) || matchDeck(e, index, rate));
         if (m) hits.push({ key: e[3] + e[0], stock: e[2], recent: released.get(m.id) > lately });
       }
       if (products.length < 250) break;
@@ -84,7 +85,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const sets = bySet(json(process.argv[2])), index = indexSets(sets), released = new Map(sets.flatMap(s => [...s.boxes, ...s.decks].map(b => [b[0], s.date]))), out = json(process.argv[3]) || {};
   let answers = 0;
   const only = process.argv.slice(4);
-  await Promise.all(SHOPS.filter(s => s.lists && (!only.length || only.includes(s.name))).map(async shop => {
+  await Promise.all((await everyShop()).boxes.filter(s => s.lists && (!only.length || only.includes(s.name))).map(async shop => {
     // A shop that does not answer today keeps yesterday's lists.
     try { const pick = await survey(shop, index, released, sets); if (pick.length) { out[shop.name] = pick; answers++; } } catch (e) { console.error(`${shop.name}: ${e.message}`); }
   }));

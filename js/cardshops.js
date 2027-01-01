@@ -1,47 +1,25 @@
-// Single cards at Canadian shops, live: who has a card, in which condition, and for how much.
+// Single cards at shops, live: who has a card, in which condition, and for how much.
 //
-//   ask(card, onAnswer)  asks the shops for this very printing. card: { name, num, code, set }, code and set as Scryfall has them, and main: false if it is
+//   ask(card, shops, onAnswer)  asks the shops (`cards` of places.js) for this very printing. card: { name, num, code, set }, code and set as Scryfall has them, and main: false if it is
 //                        a special version of a card that the set also has as an ordinary one, if that is known, tcg: its numbers at TCGplayer, as
 //                        some shops have them in their addresses. Resolves to one
 //                        answer per shop, { shop, listed, failed, offers: [{ foil, grade, price, stock, url }] }. onAnswer(answers so far) after each
-//   compare(answers, foil)  puts them in order for one finish, by the price with shipping: { here, played, gone, none, quiet }
-//   CARD_SHOPS           the shops
+//   compare(answers, foil, place, into)  puts them in order for one finish, those in your province or state first, then by the price with shipping:
+//                        { here, played, gone, none, quiet }. into: see converter in places.js
 //
 // These shops let other web pages read their product pages, and their terms do not forbid automated reading (checked December 2026). A shop is asked
 // when a card is opened, and only for pages that can be that printing. Which those are says an index that tools/find_cards.mjs makes once a week
 // from the lists of pages that the shops publish for search engines: names/<bucket>.json on the `cards` branch, { card: { shop id: [page, ...] } }.
 // Every product has a code (SKU) with the set and the number of the card, so a price is only taken from the page of the right printing.
 import { slug } from './facetoface.js';
+import { ONTARIO, rankOf, termsFor } from './places.js';
 
-// `ship`: what it costs to have one card sent to Ontario, the cheapest way the shop offers, as [below this price, dollars] (from the shops' own pages,
-// December 2026). LETTER and PARCEL stand where a shop has that, but tells the price only at checkout; then it is an assumption. Above the last: free.
-const LETTER = 3.5, PARCEL = 15, letter = { about: LETTER }, parcel = { about: PARCEL };
-export const CARD_SHOPS = [
-  { id: 'f2f', name: 'Face to Face', city: 'Toronto, Montreal', site: 'https://facetofacegames.com', ship: [[200, letter]] },
-  { id: 'pioche', name: 'La Pioche', city: 'Québec City', site: 'https://boutiquelapioche.com', ship: [[150, 16.99]] },
-  { id: 'coin', name: 'Le Coin du Jeu', city: 'Quebec', site: 'https://www.lecoindujeu.ca', ship: [[100, 3], [150, 12]] },
-  { id: 'house', name: 'House of Cards', city: 'Abbotsford, BC', site: 'https://houseofcards.ca', ship: [[Infinity, letter]] },
-  { id: 'gamezilla', name: 'GameZilla', city: 'New Brunswick', site: 'https://gamezilla.ca', ship: [[Infinity, letter]] },
-  { id: 'collect', name: 'Collect-Edition', city: 'Candiac', site: 'https://collect-edition.com', ship: [[70, 3.99], [800, 9.99]] },
-  { id: 'crypte', name: 'La Crypte', city: 'Saguenay', site: 'https://cryptmtg.com', ship: [[200, letter]] },
-  { id: 'ea', name: 'EA Collectibles', city: 'London', site: 'https://www.eacollectibles.com', ship: [[200, parcel]] },
-  { id: 'waypoint', name: 'Waypoint Games', city: 'Hamilton', site: 'https://waypointgames.ca', ship: [[Infinity, letter]] },
-  { id: 'mmc', name: 'Magic Market Canada', city: 'Ontario', site: 'https://magicmarketcanada.com', ship: [[60, 5], [200, parcel]] },
-  { id: 'caster', name: 'Card Caster', city: 'Blainville', site: 'https://www.cardcastergames.com', ship: [[80, 4.99], [Infinity, 9.99]] },
-];
-// The price with shipping, and whether that is known: { total, about, free }
-export function shipped(shop, price) {
-  const fee = shop.ship.find(([below]) => price < below)?.[1] ?? 0;
-  return { total: Math.round((price + (fee.about ?? fee)) * 100) / 100, about: fee.about != null, free: fee === 0 };
+// The price with shipping in the money of this place, and whether that is known: { total, about, free }. Where shipping is only known for Ontario, that is
+// taken as a guess, but never that it is free.
+export function shipped(shop, price, place = ONTARIO, into = v => v) {
+  const known = termsFor(shop, place, shop.ship), tier = (known || shop.ship).find(([below]) => price < below)?.[1], fee = tier ?? (known ? 0 : shop.ship.at(-1)[1]);
+  return { total: Math.round(into(price + (fee.about ?? fee), shop) * 100) / 100, about: !known || fee.about != null, free: fee === 0 };
 }
-// More shops with single cards that are only linked, besides those of Box Search (LINKS in boxshops.js): their terms do not allow automated reading, or
-// they have no pages that could be read, or, like Taps Games, their list of pages cannot be read from GitHub, where tools/find_cards.mjs runs. By region, as [name, city, the address of a search].
-export const CARD_LINKS = {
-  Ontario: [['Black Rose Hobbies', 'Toronto', 'https://blackrosehobbies.com/search?q='], ['Dark Fox TCG', 'Hamilton (singles over $20 ship free)', 'https://www.darkfoxtcg.com/search?q='], ['Event Horizon Hobbies', 'Midland', 'https://www.eventhorizonhobbies.com/search?q='],
-    ['L.A. Mood', 'London', 'https://lamoodcomics.ca/search?q='], ['MTG North', 'Goderich', 'https://www.mtgnorth.ca/products/search?q='], ['Red Dragon', 'Ottawa', 'https://red-dragon.ca/search?q='], ['The Mana Lounge', 'London', 'https://www.manalounge.ca/search?q=']],
-  Québec: [['Cartes Leo', 'Lachute (singles over $30 ship free)', 'https://cartesleo.ca/search?q='], ['Jeux 3 Dragons', 'Sainte-Thérèse', 'https://www.3dragons.ca/search?q='], ['Kingdom of the Titans', 'Chicoutimi (singles over $25 ship free)', 'https://kingdomtitans.cards/search?q=']],
-  'The rest of Canada': [['HFX Games', 'Dartmouth', 'https://hfxgames.com/search?q='], ['Taps Games', 'Alberta (over $75 ships free)', 'https://tapsgames.com/search?q='], ['The Comic Hunter', 'Moncton', 'https://www.comichunter.net/products/search?q='], ['TKO Toy Co', '', 'https://tkotoyco.com/search?q=']],
-};
 const HOME = 'https://raw.githubusercontent.com/MetroidJohn/mega-scanner-9000/cards/';
 
 // ---------- the index ----------
@@ -141,9 +119,9 @@ async function listed(name) {
   if (!files.has(k)) files.set(k, json(`${HOME}names/${k}.json`, 1e4).catch(e => { files.delete(k); throw e; }));
   return (await files.get(k))?.[key] || {};
 }
-async function product(url) {
+async function product(url, country) {
   const old = seen.get(url); if (old && Date.now() - old.at < RECENT) return old.product;
-  const product = await json(`${url}.js?country=CA`, 12e3); // Canadian dollars, wherever the phone is
+  const product = await json(`${url}.js?country=${country}`, 12e3); // in the shop's own currency, wherever the phone is
   seen.set(url, { at: Date.now(), product }); return product;
 }
 async function askShop(shop, card, pages) {
@@ -154,32 +132,35 @@ async function askShop(shop, card, pages) {
     let found = false;
     for (const page of tries.slice(0, TRIES)) {
       if (found && !page.sure) return;
-      const url = `${shop.site}/products/${page.handle}`, p = await product(url), got = p && readProduct(p, card, page);
+      const url = `${shop.site}/products/${page.handle}`, p = await product(url, shop.country), got = p && readProduct(p, card, page);
       if (got) { out.listed = found = true; out.offers.push(...got.map(o => ({ ...o, url }))); if (got.some(o => o.stock)) return; }
     }
   })).catch(() => { out.failed = true; });
   return out;
 }
-export async function ask(card, onAnswer = () => {}) {
+export async function ask(card, shops, onAnswer = () => {}) {
   const pages = await listed(card.name), answers = [];
-  await Promise.all(CARD_SHOPS.map(async shop => { answers.push(await askShop(shop, card, pages[shop.id] || [])); onAnswer(answers); }));
+  await Promise.all(shops.map(async shop => { answers.push(await askShop(shop, card, pages[shop.id] || [])); onAnswer(answers); }));
   return answers;
 }
 
 // ---------- in order ----------
-// For one finish: `here` has what is in stock, near mint or lightly played, the cheapest with shipping first, one entry per shop: { shop, price, url,
-// grades, total, about, free }, where grades are all its offers in stock, and the last three as in `shipped`. `played`: shops that have it only in a worse state. `gone`: sold out there. `none`: not listed. `quiet`: no answer.
+// For one finish: `here` has what is in stock, near mint or lightly played, one entry per shop: { shop, price, url, grades, total, about, free, best },
+// where grades are all its offers in stock, and total, about and free as in `shipped`. Shops in your province or state come first, then the rest of the
+// country, then other countries, each the cheapest with shipping first. best: the cheapest of the whole country. A price from abroad has `own`, what the shop itself asks. `played`: shops that have it only in a worse state. `gone`: sold out there. `none`: not listed. `quiet`: no answer.
 const FINE = ['Near mint', 'Lightly played', ''];
-export function compare(answers, foil) {
-  const out = { here: [], played: [], gone: [], none: [], quiet: [] }, cheap = l => l.reduce((a, b) => b.price < a.price ? b : a);
+export function compare(answers, foil, place = ONTARIO, into = v => v) {
+  const out = { here: [], played: [], gone: [], none: [], quiet: [] }, cheap = l => l.reduce((a, b) => b.price < a.price ? b : a), here = (shop, o) => ({ price: into(o.price, shop), ...(shop.away ? { own: o.price } : {}) });
   for (const { shop, failed, offers } of answers) {
     const all = offers.filter(o => o.foil === foil), stock = all.filter(o => o.stock), fine = stock.filter(o => FINE.includes(o.grade));
+    if (shop.away && into(1, shop) == null) { out.quiet.push({ shop }); continue; } // no exchange rate
     if (!all.length) { (failed ? out.quiet : out.none).push({ shop }); continue; }
-    if (!stock.length) { const o = all[0]; out.gone.push({ shop, price: o.price, url: o.url }); continue; }
+    if (!stock.length) { const o = all[0]; out.gone.push({ shop, ...here(shop, o), url: o.url }); continue; }
     const o = cheap(fine.length ? fine : stock), seen = new Set(); stock.sort((a, b) => a.price - b.price);
-    (fine.length ? out.here : out.played).push({ shop, price: o.price, url: o.url, ...shipped(shop, o.price), grades: stock.filter(o => !seen.has(o.grade) && seen.add(o.grade)).map(({ grade, price }) => ({ grade, price })) });
+    (fine.length ? out.here : out.played).push({ shop, ...here(shop, o), url: o.url, ...shipped(shop, o.price, place, into), grades: stock.filter(o => !seen.has(o.grade) && seen.add(o.grade)).map(({ grade, price }) => ({ grade, price: into(price, shop) })) });
   }
-  for (const l of [out.here, out.played]) l.sort((a, b) => a.total - b.total || a.price - b.price);
+  const near = x => rankOf(x.shop, place), best = out.here.filter(x => !x.shop.away).sort((a, b) => a.total - b.total || a.price - b.price)[0]; if (best) best.best = true;
+  for (const l of [out.here, out.played]) l.sort((a, b) => near(a) - near(b) || a.total - b.total || a.price - b.price);
   out.gone.sort((a, b) => a.price - b.price);
   return out;
 }

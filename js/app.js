@@ -12,8 +12,9 @@ import { librarySize, haveLibrary, fetchLibrary } from './catalog.js';
 import { shows, quality, merge, doubt } from './pages.js';
 import { front, BASIC, lackOf } from './lack.js';
 import { relight, poor } from './light.js';
-import { CARD_SHOPS, CARD_LINKS, ask as askShops, compare } from './cardshops.js';
-import { SHOPS, FACE_TO_FACE, LINKS, delivered, readShop, bySet, indexSets, matchShop, deckTitle } from './boxshops.js';
+import { ask as askShops, compare } from './cardshops.js';
+import { delivered, readShop, bySet, indexSets, matchShop, deckTitle } from './boxshops.js';
+import { COUNTRIES, areaOf, asPlace, converter, countryOf, guessPlace, linksFor, nearby, perDollar, placeName, rankOf, searchAt } from './places.js';
 import { apply, slotCentre, CARD_W, CARD_H } from './recognize.js';
 import { startCamera, cameraOn, setShape, keepZoom, grab, view } from './camera.js';
 import * as scanner from './auto.js';
@@ -946,35 +947,62 @@ function tcgplayer(c) {
     link(id ? `https://www.tcgplayer.com/product/${id}` : `https://www.tcgplayer.com/search/magic/product?q=${encodeURIComponent(c.name)}`, ...(lines.length ? lines : [el('span', { textContent: 'No price' })]), buyLine(c, 'TCGplayer')),
     low.some(v => v != null) ? el('p', { className: 'note', textContent: 'Lowest is roughly the cheapest listing, whatever its condition, before shipping. Updated daily. Not every seller ships to Canada.' }) : null);
 }
-// Who in Canada has this very printing, and for how much, the cheapest first (cardshops.js). The shops are asked once this comes into view, and the
+// ---------- where you are ----------
+// The country, and province or state, of Shop Search (places.js). Whoever used Shop Search before there was a choice is in Canada; others get a first guess.
+// `near`: the shops for it, once loaded. `money` is for Canadian dollars, `local` for the money of this place: an amount in that, or in another `currency`.
+let place = asPlace(read('place')) || (read('market') ? asPlace({ country: 'CA' }) : guessPlace(Intl.DateTimeFormat().resolvedOptions().timeZone, navigator.languages)), near = null, nearing = null;
+const land = () => COUNTRIES[place.country], inCanada = () => place.country === 'CA', local = (v, currency = land().money) => v == null ? 'No price' : v.toLocaleString(land().locale, { style: 'currency', currency });
+const toLocal = usd => { const r = perDollar(rate, place.country); return usd == null || !r ? null : Math.round(usd * r * 100) / 100; }, mineTo = v => v == null || inCanada() || !rate ? v : toLocal(v / rate.cad);
+const loadNear = () => {
+  if (near) return Promise.resolve(near); if (nearing?.country === place.country) return nearing.shops;
+  const mine = nearing = { country: place.country }; // if another country is chosen meanwhile, that one counts
+  return mine.shops = nearby(place).then(n => nearing === mine ? near = n : loadNear()).finally(() => { if (nearing === mine) nearing = null; });
+};
+const freshMoney = () => stale(rate) || !perDollar(rate, place.country) ? freshRate() : null; // a rate saved by an older version only has Canadian dollars
+function showPlace() { if ($('place')) $('place').textContent = placeName(place); }
+// Both choices in one window. Only Canada, the United States and Australia have a second one.
+function choosePlace() {
+  const was = place; let at = { ...place };
+  const pick = (label, options, value, onchange) => el('label', { className: 'pick1' }, el('span', { textContent: label }), Object.assign(el('select', { onchange: e => onchange(e.target.value) }, ...options.map(([value, text]) => el('option', { value, textContent: text }))), { value })), rest = el('div');
+  const second = () => { const c = COUNTRIES[at.country]; rest.replaceChildren(...(c.regions ? [pick(c.kind, [...(c.known ? [] : [['', 'All of it']]), ...Object.entries(c.regions)], at.region, v => { at.region = v; })] : [])); };
+  second();
+  show('Where are you?', null, el('p', { className: 'note', textContent: 'Shop Search shows the shops near you first, then the rest of your country.' }), pick('Country', Object.entries(COUNTRIES).map(([k, c]) => [k, c.name]), at.country, v => { at = asPlace({ country: v }); second(); }), rest,
+    el('button', { className: 'primary wide', textContent: 'Done', onclick: () => { dlg.close(); if (at.country !== was.country || at.region !== was.region) moveTo(at); } }));
+}
+function moveTo(at) {
+  if (at.country !== place.country) { near = nearing = null; }
+  save('place', place = asPlace(at)); showPlace(); if (boxKind === 'cards') $('boxList').replaceChildren(); openBoxes();
+}
+
+// Who in your country has this very printing, and for how much, the cheapest first (cardshops.js). The shops are asked once this comes into view, and the
 // list is drawn when all have answered, or after four seconds with those that have: otherwise rows would move under a finger.
 function shopsFor(c) {
-  const home = homeOf(c), box = el('section', { className: 'store shops' }), o = owned.get(c.id), both = c.finishes.includes('nonfoil') && c.finishes.some(f => f !== 'nonfoil'), n = CARD_SHOPS.length;
+  const home = homeOf(c), box = el('section', { className: 'store shops' }), o = owned.get(c.id), both = c.finishes.includes('nonfoil') && c.finishes.some(f => f !== 'nonfoil'), n = () => near?.cards.length || 0;
   let foil = both ? !!o && !o.n : foilOnly(c), answers = null, busy = false, failed = false, open = [];
-  const amount = (x, best) => el('span', { className: 'amount' }, best ? el('em', { textContent: 'cheapest \u2192 ' }) : null, money(x.price)), away = (x, kind, ...kids) => el('a', { href: x.url, target: '_blank', rel: 'noopener', className: `shop${kind}` }, ...kids);
+  const amount = (x, best) => el('span', { className: 'amount' }, best ? el('em', { textContent: 'cheapest \u2192 ' }) : null, local(x.price)), away = (x, kind, ...kids) => el('a', { href: x.url, target: '_blank', rel: 'noopener', className: `shop${kind}` }, ...kids);
   const row = (x, best) => {
-    const [first, ...others] = x.grades, said = !first.grade ? '' : others.length ? x.grades.map(g => `${g.grade.toLowerCase()} ${money(g.price)}`).join(', ') : first.grade.toLowerCase();
-    return away(x, best ? ' pick' : '', el('span', {}, el('b', { textContent: x.shop.name }), el('small', { textContent: [x.shop.city, said].filter(Boolean).join(', ') }), el('small', { textContent: x.free ? 'free shipping' : `${x.about ? 'about ' : ''}${money(x.total)} with shipping` })), amount(x, best));
+    const [first, ...others] = x.grades, said = !first.grade ? '' : others.length ? x.grades.map(g => `${g.grade.toLowerCase()} ${local(g.price)}`).join(', ') : first.grade.toLowerCase();
+    return away(x, best ? ' pick' : '', el('span', {}, el('b', { textContent: x.shop.name }), el('small', { textContent: [x.shop.city, said].filter(Boolean).join(', ') }), el('small', { textContent: x.free ? 'free shipping' : `${x.about ? 'about ' : ''}${local(x.total)} with shipping` }), abroad(x)), amount(x, best));
   };
   const list = () => {
-    const r = compare(answers, foil), names = l => l.map(x => x.shop.name).join(', '), none = !r.here.length && !r.played.length;
-    return [...r.here.map((x, i) => row(x, !i && !busy)), ...(r.played.length ? [el('p', { className: 'note', textContent: 'Only in a worse condition:' }), ...r.played.map(x => row(x))] : []),
-      none ? el('p', { className: 'note', textContent: busy ? 'Not in stock so far. Still asking\u2026' : `None of the ${n} shops has ${foil && both ? 'the foil' : 'it'} in stock right now.` }) : null,
+    const r = compare(answers, foil, place, converter(place, rate)), names = l => l.map(x => x.shop.name).join(', '), none = !r.here.length && !r.played.length;
+    return [...inParts(r.here, x => row(x, x.best && !busy)), ...(r.played.length ? [el('p', { className: 'note', textContent: 'Only in a worse condition:' }), ...r.played.map(x => row(x))] : []),
+      none ? el('p', { className: 'note', textContent: busy ? 'Not in stock so far. Still asking\u2026' : n() ? `None of the ${n()} shops has ${foil && both ? 'the foil' : 'it'} in stock right now.` : noneRead() }) : null,
       r.quiet.length ? el('p', { className: 'note', textContent: `No answer from ${names(r.quiet)}.` }) : null,
-      r.gone.length || r.none.length ? el('details', {}, el('summary', { textContent: r.gone.length ? `Sold out at ${many(r.gone.length, 'shop')}` : `Not listed at ${many(r.none.length, 'shop')}` }), ...r.gone.map(x => away(x, ' gone', el('span', {}, x.shop.name), el('span', { className: 'amount' }, el('small', { textContent: 'sold out' }), money(x.price)))),
+      r.gone.length || r.none.length ? el('details', {}, el('summary', { textContent: r.gone.length ? `Sold out at ${many(r.gone.length, 'shop')}` : `Not listed at ${many(r.none.length, 'shop')}` }), ...r.gone.map(x => away(x, ' gone', el('span', {}, x.shop.name), el('span', { className: 'amount' }, el('small', { textContent: 'sold out' }), local(x.price)))),
         r.none.length ? el('p', { className: 'note', textContent: `Not listed at ${names(r.none)}.` }) : null) : null];
   };
   const draw = () => {
     open = [...box.querySelectorAll('details')].map(d => d.open);
-    box.replaceChildren(el('div', { className: 'head' }, el('h3', { textContent: `${total(c) ? 'At' : 'Buy it at'} Canadian shops` }), both ? el('div', { className: 'spans' }, el('button', { textContent: 'Foil', className: `foil${foil ? ' on' : ''}`, ariaPressed: String(foil), onclick: () => { foil = !foil; draw(); } })) : null),
-      ...(failed ? [el('p', { className: 'note' }, 'The shops could not be asked. This needs internet. '), el('button', { textContent: 'Try again', onclick: start })] : !answers ? [el('p', { className: 'note', role: 'status', textContent: `Asking ${n} shops\u2026` })] : list().filter(Boolean)),
-      elsewhereLinks(c), ...(answers ? [el('p', { className: 'note', textContent: 'Live prices, before tax. "Cheapest" counts sending this one card to Ontario, often as a letter without tracking. Where a shop tells that only at checkout, $3.50 for a letter or $15 for a parcel is assumed.' })] : []));
+    box.replaceChildren(el('div', { className: 'head' }, el('h3', { textContent: `${total(c) ? 'At' : 'Buy it at'} ${inCanada() ? 'Canadian shops' : `shops in ${countryOf(place)}`}` }), both && (!near || n()) ? el('div', { className: 'spans' }, el('button', { textContent: 'Foil', className: `foil${foil ? ' on' : ''}`, ariaPressed: String(foil), onclick: () => { foil = !foil; draw(); } })) : null),
+      ...(failed ? [el('p', { className: 'note' }, 'The shops could not be asked. This needs internet. '), el('button', { textContent: 'Try again', onclick: start })] : !answers ? [el('p', { className: 'note', role: 'status', textContent: near ? `Asking ${n()} shops\u2026` : 'Asking the shops\u2026' })] : list().filter(Boolean)),
+      near ? elsewhereLinks(c) : '', ...(answers && n() ? [el('p', { className: 'note', textContent: `Live prices, before tax. "Cheapest" counts sending this one card to ${areaOf(place)}, often as a letter without tracking. Where a shop tells that only at checkout, ${inCanada() ? '$3.50 for a letter or $15 for a parcel is assumed' : 'the amount is assumed'}.${inCanada() && place.region !== 'ON' ? ' "About" can also be what it costs to Ontario, where the price to your province is not known.' : ''}` })] : []));
     box.querySelectorAll('details').forEach((d, i, all) => { d.open = !!open[i - all.length + open.length]; });
   };
   const start = async () => {
     busy = true; failed = false; answers = null; draw(); let some = null;
     const slow = setTimeout(() => { if (some?.length) { answers = some; draw(); } }, 4e3);
-    try { answers = await askShops({ name: c.name, num: c.num, code: c.set || home.code, set: home.name, main: home.part ? c.main : mainOf(home, c), tcg: [usdOf(c)[2]] }, l => { some = [...l]; }); } catch { failed = true; } finally { clearTimeout(slow); busy = false; draw(); }
+    try { const [{ cards }] = await Promise.all([loadNear(), freshMoney()?.catch(() => {})]); if (cards.length) draw(); answers = !cards.length ? [] : await askShops({ name: c.name, num: c.num, code: c.set || home.code, set: home.name, main: home.part ? c.main : mainOf(home, c), tcg: [usdOf(c)[2]] }, cards, l => { some = [...l]; }); } catch { failed = true; } finally { clearTimeout(slow); busy = false; draw(); }
   };
   draw();
   if (window.IntersectionObserver) { const eye = new IntersectionObserver(([e]) => { if (e.isIntersecting) { eye.disconnect(); start(); } }, { root: dlg, rootMargin: '120px' }); eye.observe(box); } else start();
@@ -983,11 +1011,19 @@ function shopsFor(c) {
 // The other shops that sell single cards, as links only: their terms do not allow automated reading, or their pages do not permit it. A card's page at
 // 401 Games has name, finish and set in its address. That is only reliable for the main version, which comes first in the set.
 function elsewhereLinks(c) {
-  const home = homeOf(c), main = !home.part && !BASIC.test(c.name) && mainOf(home, c), q = encodeURIComponent(front(c)), groups = LINKS.map(([where, l]) => [where, [...l.filter(([shop]) => !NO_SINGLES.has(shop)), ...CARD_LINKS[where] || []].sort(([a], [b]) => a.localeCompare(b))]);
-  const at = (shop, url) => shop === '401 Games' && main ? `https://store.401games.ca/products/${slug(c.name)}${foilOnly(c) ? '-foil' : ''}-${home.code}` : url + q;
-  return el('details', {}, el('summary', { textContent: `Look in ${groups.reduce((t, [, l]) => t + l.length, 0)} more shops` }), ...groups.map(([where, l]) => el('div', { className: 'more' }, el('b', { textContent: where }), ...l.map(([shop, city, url]) => el('a', { href: at(shop, url), target: '_blank', rel: 'noopener', textContent: city ? `${shop}, ${city}` : shop })))));
+  const home = homeOf(c), main = !home.part && !BASIC.test(c.name) && mainOf(home, c), q = encodeURIComponent(front(c)), groups = linksFor(near.file, place, 'cards');
+  const at = (shop, url) => shop === '401 Games' && main ? `https://store.401games.ca/products/${slug(c.name)}${foilOnly(c) ? '-foil' : ''}-${home.code}` : searchAt(url, q);
+  return el('details', {}, el('summary', { textContent: `Look in ${groups.reduce((t, [, l]) => t + l.length, 0)} ${near.cards.length ? 'more ' : ''}shops` }), ...groups.map(([where, l]) => el('div', { className: 'more' }, el('b', { textContent: where }), ...l.map(([shop, city, url]) => el('a', { href: at(shop, url), target: '_blank', rel: 'noopener', textContent: city ? `${shop}, ${city}` : shop })))));
 }
-const NO_SINGLES = new Set(['Amazon', 'Best Buy']), mainOf = (home, c) => home.cards.find(o => front(o) === front(c))?.id === c.id; // the first of its name in the set
+// Offers under headings when they are from more than one of: your province or state, the rest of the country, other countries. `rows` are in that order.
+function inParts(offers, row) {
+  const parts = [0, 1, 2].map(k => offers.filter(o => rankOf(o.shop, place) === k)), named = [`In ${areaOf(place)}`, place.region ? `Elsewhere in ${countryOf(place)}` : '', 'From other countries'], several = parts.filter(p => p.length).length > 1 || parts[2].length || (parts[1].length && place.region);
+  return parts.flatMap((p, k) => p.length ? [...(several ? [el('h4', { textContent: named[k] })] : []), ...p.map(row)] : []);
+}
+// What a shop in another country asks in its own money, and that customs may come on top
+const abroad = o => { if (!o.shop.away) return null; const c = COUNTRIES[o.shop.country]; return el('small', { textContent: [c.money === land().money ? `a shop in ${countryOf(o.shop)}` : `${local(o.own, c.money)} at the shop in ${countryOf(o.shop)}`, c.eu && land().eu ? '' : 'customs may be extra'].filter(Boolean).join(', ') }); };
+const noneRead = () => `No shop in ${countryOf(place)} can be asked for live prices yet. The links below lead to shops there.`;
+const mainOf = (home, c) => home.cards.find(o => front(o) === front(c))?.id === c.id; // the first of its name in the set
 
 // ---------- box search ----------
 // `boxes`: every set's sealed boxes and Commander decks, refreshed daily. `boxKind`: which of the two is shown.
@@ -1003,7 +1039,7 @@ const ftf = new Map();
 let since = 0, reading = 0, asked = 0;
 // mtgcompare.app has a page for each regular set since 2018.
 const comparePage = g => g.date < '2018' || /secret lair|promo|mystery|jumpstart|double feature|^time spiral|^(double|ultimate|iconic) masters$|^modern horizons$|^battlebond|^masters 25|^unstable/i.test(g.set) ? null
-  : `https://mtgcompare.app/ca/sets/${slug(g.set.replace(/^(Universes Beyond|Magic: The Gathering):\s*/i, ''))}`;
+  : !land().compare ? null : `https://mtgcompare.app/${land().compare}/sets/${slug(g.set.replace(/^(Universes Beyond|Magic: The Gathering):\s*/i, ''))}`;
 
 // Answers are shown together: when the last is in, or after six seconds and then every five. Otherwise rows would move under
 // a finger, and the first shop to answer would look like the cheapest.
@@ -1021,16 +1057,18 @@ function settle() {
 // Only one download at a time, however often the tab is opened meanwhile. A list from yesterday will do if today's is slow.
 const loadBoxes = () => boxes && Date.now() - boxes.at < DAY ? null : loading ||= Promise.all([fetchBoxes(boxes ? 8e3 : 2e4), fetchLists().then(v => save('lists', lists = v), () => {})])
   .then(([list]) => { save('boxes', boxes = { at: Date.now(), sets: bySet(list) }); boxError = ''; }, e => { boxError = e.message; }).finally(() => { loading = null; });
+const allSilent = () => near.boxes.length > 0 && near.boxes.every(s => silent.has(s.name));
 async function openBoxes(force) {
-  if (boxKind === 'cards') return drawSingles();
+  if (boxKind === 'cards') { drawSingles(); const at = wanted; return Promise.all([loadNear(), freshMoney()]).then(() => { if (boxKind === 'cards' && wanted === at) drawSingles(); }, () => {}); }
+  if (!near) { const at = place; try { await loadNear(); } catch { return $('boxList').replaceChildren(el('p', { className: 'note', textContent: 'The list of shops could not be loaded. This needs internet. Then tap Refresh.' })); } if (place !== at || boxKind === 'cards') return openBoxes(force); }
   begin();
-  const cutOff = silent.size === SHOPS.length; // no shop answered: that was the phone's connection
+  const cutOff = allSilent(); // no shop answered: that was the phone's connection
   if (force || cutOff) since = Date.now();
-  if (stale(rate)) freshRate().then(settle, () => {}); // for the US price only, so nothing waits for it
+  freshMoney()?.then(settle, () => {}); // for the US price, and for shops abroad
   const list = loadBoxes();
   if (list) { drawBoxes(); await list; }
   // A shop that gave no answer is tried again, but not more than once a minute.
-  const due = !boxes || reading ? [] : SHOPS.filter(s => force || cutOff || (silent.has(s.name) ? Date.now() - silent.get(s.name) > 6e4 : !(Date.now() - market.shops[s.name]?.at < FRESH)));
+  const due = !boxes || reading ? [] : near.boxes.filter(s => force || cutOff || (silent.has(s.name) ? Date.now() - silent.get(s.name) > 6e4 : !(Date.now() - market.shops[s.name]?.at < FRESH)));
   if (due.length) readMarket(due);
   drawBoxes();
 }
@@ -1038,13 +1076,14 @@ async function openBoxes(force) {
 const listsOf = shop => shop.lists && [...new Set([...lists[shop.name] || [], ...shop.lists])];
 async function readMarket(due) {
   begin(); reading = asked = due.length;
-  const index = indexSets(boxes.sets), dollar = rate?.cad || 1.4;
+  const index = indexSets(boxes.sets);
   await Promise.all(due.map(async shop => {
     // Saved shop by shop, so that leaving halfway loses nothing: whatever is missing is read next time.
-    try { market.shops[shop.name] = { at: Date.now(), items: matchShop(await readShop(shop, listsOf(shop)), index, dollar) }; silent.delete(shop.name); save('market', market); }
+    try { market.shops[shop.name] = { at: Date.now(), items: matchShop(await readShop(shop, listsOf(shop)), index, perDollar(rate, shop.country) || COUNTRIES[shop.country].usd) }; silent.delete(shop.name); save('market', market); }
     catch { silent.set(shop.name, Date.now()); }
     reading--; settle();
   }));
+  if (!$('boxes').hidden && near?.boxes.some(s => !market.shops[s.name] && !silent.has(s.name))) openBoxes(); // another country was chosen meanwhile
 }
 // Point Box Search at the set being scanned. "Star Trek Commander" is a set of its own on Scryfall; here it is a switch.
 function pointBoxes(name) {
@@ -1080,41 +1119,42 @@ function askFaceToFace(g, name, deck, usd) {
 
 function shopRow(o, best) {
   const small = [o.shop.city, o.text, o.lang && `${o.lang} cards`, o.note, o.old && `price from ${ago(o.at)}`].filter(Boolean).join(', ');
-  return el('a', { href: o.url, target: '_blank', rel: 'noopener', className: `shop${best ? ' pick' : ''}` }, el('span', {}, el('b', { textContent: o.shop.name }), el('small', { textContent: small })),
-    el('span', { className: 'amount' }, best ? el('em', { textContent: 'cheapest \u2192 ' }) : null, money(o.price)));
+  return el('a', { href: o.url, target: '_blank', rel: 'noopener', className: `shop${best ? ' pick' : ''}` }, el('span', {}, el('b', { textContent: o.shop.name }), el('small', { textContent: small }), abroad(o)),
+    el('span', { className: 'amount' }, best ? el('em', { textContent: 'cheapest \u2192 ' }) : null, local(o.price)));
 }
 const deckIn = name => boxKind === 'decks' ? deckTitle(name) : null;
 function boxCard(g, [id, name, , usd], face) {
   const deck = deckIn(name), title = deck ? `${g.set} - ${deck.text}` : boxName(name), wait = busy();
-  const offers = SHOPS.flatMap(shop => {
+  const into = converter(place, rate), offers = near.boxes.flatMap(shop => {
     const m = market.shops[shop.name], o = m?.items[id], age = Date.now() - m?.at;
     return o && age < DAY && (!wait || partial) ? [o, o.other].filter(Boolean).map(o => ({ ...o, shop, at: m.at, old: age > FRESH || silent.has(shop.name) })) : [];
   });
-  if (face.offer && (!wait || partial)) offers.push({ ...face.offer, shop: FACE_TO_FACE });
+  if (face.offer && (!wait || partial)) offers.push({ ...face.offer, shop: near.faceToFace });
   // Once a set is out, a pre-order is not "in stock": it is listed last and never called the cheapest.
   const released = g.date <= new Date().toISOString().slice(0, 10), later = o => released && /pre-order/.test(o.note);
-  const all = offers.map(o => ({ ...o, ...delivered(o.shop, o.price) })).sort((a, b) => !!a.old - !!b.old || later(a) - later(b) || a.total - b.total);
-  const here = all.filter(o => o.stock), out = all.filter(o => !o.stock), best = wait ? null : here.find(o => !o.lang && !o.old && !later(o));
+  const byPrice = (a, b) => !!a.old - !!b.old || later(a) - later(b) || a.total - b.total, all = offers.filter(o => into(1, o.shop) != null).map(o => ({ ...o, own: o.price, price: into(o.price, o.shop), ...delivered(o.shop, o.price, place, into) })).sort(byPrice);
+  const here = all.filter(o => o.stock), out = all.filter(o => !o.stock), best = wait ? null : here.find(o => !o.lang && !o.old && !later(o) && !o.shop.away), groups = linksFor(near.file, place, 'boxes');
   const q = encodeURIComponent(`Magic ${deck ? `${g.set} Commander deck ${deck.deck}` : title.replace(' - ', ' ')}`), compare = comparePage(g), away = (url, text) => el('a', { href: url, target: '_blank', rel: 'noopener', textContent: text });
   return el('section', { className: 'box' }, el('h3', { textContent: deck ? deck.text : title.split(' - ').slice(1).join(' - ') || title }),
-    ...here.map(o => shopRow(o, o === best)),
-    here.length ? null : el('p', { className: 'note', textContent: wait ? 'Checking shops…' : silent.size === SHOPS.length ? 'Could not reach the shops.' : 'None of the shops checked has this in stock.' }),
-    ...out.sort((a, b) => a.price - b.price).map(o => el('a', { href: o.url, target: '_blank', rel: 'noopener', className: 'shop gone' }, el('span', {}, o.shop.name), el('span', { className: 'amount' }, el('small', { textContent: o.other ? 'English sold out' : 'sold out' }), money(o.price)))),
+    ...inParts(here, o => shopRow(o, o === best)),
+    here.length || !near.boxes.length ? null : el('p', { className: 'note', textContent: wait ? 'Checking shops…' : allSilent() ? 'Could not reach the shops.' : 'None of the shops checked has this in stock.' }),
+    ...out.sort((a, b) => a.price - b.price).map(o => el('a', { href: o.url, target: '_blank', rel: 'noopener', className: 'shop gone' }, el('span', {}, o.shop.name), el('span', { className: 'amount' }, el('small', { textContent: o.other ? 'English sold out' : 'sold out' }), local(o.price)))),
     face.failed ? el('p', { className: 'note', textContent: 'No answer from Face to Face.' }) : null,
-    el('div', { className: 'chips' }, compare ? away(compare, 'Compare 180+ Canadian stores') : null, away(`https://www.tcgplayer.com/product/${id}`, usd == null || !rate ? 'US market price' : `US market price: ${money(cad(usd))} CAD`)),
-    el('details', {}, el('summary', { textContent: `Look in ${LINKS.reduce((t, [, l]) => t + l.length, 0)} more shops` }), ...LINKS.map(([where, shops]) => el('div', { className: 'more' }, el('b', { textContent: where }), ...shops.map(([shop, city, url]) => away(url + q, city ? `${shop}, ${city}` : shop))))));
+    el('div', { className: 'chips' }, compare ? away(compare, inCanada() ? 'Compare 180+ Canadian stores' : `Compare shops ${land().compare === 'eu' ? 'in the euro countries' : `in ${countryOf(place)}`}`) : null, away(`https://www.tcgplayer.com/product/${id}`, toLocal(usd) == null ? 'US market price' : `US market price: ${local(toLocal(usd))}${inCanada() ? ' CAD' : ''}`)),
+    el('details', {}, el('summary', { textContent: `Look in ${groups.reduce((t, [, l]) => t + l.length, 0)} ${near.boxes.length ? 'more ' : ''}shops` }), ...groups.map(([where, shops]) => el('div', { className: 'more' }, el('b', { textContent: where }), ...shops.map(([shop, city, url]) => away(searchAt(url, q), city ? `${shop}, ${city}` : shop))))));
 }
 function showAge() {
+  if (!near) return; const SHOPS = near.boxes;
   const at = list => list.map(s => market.shops[s.name]?.at).filter(Boolean), quiet = SHOPS.filter(s => silent.has(s.name)), heard = at(SHOPS.filter(s => !silent.has(s.name))), ever = at(SHOPS);
-  $('boxAge').textContent = reading ? `Checking shops, ${asked - reading} of ${asked}…` : boxes && busy() ? 'Checking shops…' : quiet.length === SHOPS.length ? `Could not reach the shops.${ever.length ? ` Last checked ${ago(Math.max(...ever))}.` : ''}`
+  $('boxAge').textContent = reading ? `Checking shops, ${asked - reading} of ${asked}…` : boxes && busy() ? 'Checking shops…' : SHOPS.length && quiet.length === SHOPS.length ? `Could not reach the shops.${ever.length ? ` Last checked ${ago(Math.max(...ever))}.` : ''}`
     : heard.length ? `Shops checked ${ago(Math.min(...heard))}${quiet.length ? `. No answer from ${quiet.map(s => s.name).join(', ')}` : ''}` : '';
   $('boxRefresh').disabled = !!(reading || loading);
 }
 // What each shop has of this set. A shop that does not list a box is not shown under that box, so this is where to see it was read.
 function whoHas(goods) {
-  const rows = [...SHOPS.map(shop => [shop, goods.map(([b]) => { const o = market.shops[shop.name]?.items[b[0]]; return o?.other || o; }), silent.has(shop.name)]), [FACE_TO_FACE, goods.map(([, face]) => face.offer), goods.some(([, face]) => face.failed)]];
+  const rows = [...near.boxes.map(shop => [shop, goods.map(([b]) => { const o = market.shops[shop.name]?.items[b[0]]; return o?.other || o; }), silent.has(shop.name)]), ...(near.faceToFace ? [[near.faceToFace, goods.map(([, face]) => face.offer), goods.some(([, face]) => face.failed)]] : [])];
   const say = offers => { const have = offers.filter(Boolean), here = have.filter(o => o.stock).length, out = have.length - here; return [here && `${here} in stock`, out && `${out} sold out`].filter(Boolean).join(', ') || 'none listed'; };
-  return el('details', {}, el('summary', { textContent: `What each shop has (${rows.length} shops)` }), el('div', { className: 'more who' }, ...rows.map(([shop, offers, quiet]) =>
+  return !rows.length ? '' : el('details', {}, el('summary', { textContent: `What each shop has (${rows.length} shops)` }), el('div', { className: 'more who' }, ...rows.map(([shop, offers, quiet]) =>
     el('a', { href: shop.site, target: '_blank', rel: 'noopener' }, shop.name, el('small', { textContent: busy() && !partial ? 'checking\u2026' : quiet ? 'no answer' : say(offers) })))));
 }
 // ---------- any card, by its name ----------
@@ -1127,7 +1167,7 @@ async function findSingle(name) {
     if (!name) { mine.names = await findNames(q); if (wanted !== mine) return; const same = mine.names.find(n => slug(n) === slug(q) || slug(front({ name: n })) === slug(q)); if (same || mine.names.length === 1) mine.name = same || mine.names[0]; }
     if (!mine.name) mine.note = mine.names.length ? '' : 'No card has that in its name. Try another part of it.';
     else {
-      const [{ cards, usd }] = await Promise.all([printings(mine.name), rate ? null : freshRate().catch(() => {})]); if (wanted !== mine) return;
+      const [{ cards, usd }] = await Promise.all([printings(mine.name), freshMoney()?.catch(() => {})]); if (wanted !== mine) return;
       Object.assign(guestUsd, usd); for (const c of cards) c.main = !cards.some(o => o.set === c.set && parseInt(o.num) < parseInt(c.num)); mine.cards = cards.map(c => ({ c, each: price(c) })).sort((a, b) => (a.each ?? Infinity) - (b.each ?? Infinity)); mine.note = cards.length ? '' : 'There is no printing of it on paper.';
     }
   } catch { mine.note = 'No answer. This needs internet. Try again in a moment.'; }
@@ -1139,26 +1179,26 @@ function drawSingles() {
   const grid = el('div'), filter = el('input', { type: 'search', placeholder: 'Which set or number?', ariaLabel: 'Only printings from this set, or with this number', value: mine.only, oninput: () => { mine.only = filter.value; mine.more = 24; fill(); } });
   const fill = () => {
     const q = mine.only.trim().toLowerCase().replace(/^#/, ''), l = cards.filter(({ c }) => !q || c.num.toLowerCase() === q || c.sn.toLowerCase().includes(q) || c.set === q);
-    grid.replaceChildren(el('div', { className: 'pockets', style: '--cols:3' }, ...l.slice(0, mine.more).map(({ c, each }) => el('button', { className: 'tile', ariaLabel: `${c.sn} #${c.num}, ${money(each)}`, onclick: () => openCard(c) }, pic(c), el('b', { textContent: money(each) }), el('span', { textContent: c.sn }), el('em', { textContent: `#${c.num}${foilOnly(c) ? ', foil only' : ''}` })))),
+    grid.replaceChildren(el('div', { className: 'pockets', style: '--cols:3' }, ...l.slice(0, mine.more).map(({ c, each }) => el('button', { className: 'tile', ariaLabel: `${c.sn} #${c.num}, ${local(mineTo(each))}`, onclick: () => openCard(c) }, pic(c), el('b', { textContent: local(mineTo(each)) }), el('span', { textContent: c.sn }), el('em', { textContent: `#${c.num}${foilOnly(c) ? ', foil only' : ''}` })))),
       ...(l.length > mine.more ? [el('button', { className: 'wide', textContent: `Show ${Math.min(24, l.length - mine.more)} more`, onclick: () => { mine.more += 24; fill(); } })] : l.length ? [] : [el('p', { className: 'note', textContent: 'No printing from a set like that.' })]));
   };
-  $('boxList').replaceChildren(...(cards?.length ? [el('h2', { textContent: name }), el('p', { className: 'note', textContent: `${many(cards.length, 'printing')}, the cheapest first by market price. Tap one to see which Canadian shops have it.` }), ...(cards.length > 24 ? [filter] : []), grid] : []),
-    ...(note ? [el('p', { className: 'note', role: 'status', textContent: note })] : !name && !names.length ? [el('p', { className: 'note', textContent: `Type the name of any Magic card. You get all its printings, and for each the live prices of ${CARD_SHOPS.length} Canadian shops.` })] : []),
+  $('boxList').replaceChildren(...(cards?.length ? [el('h2', { textContent: name }), el('p', { className: 'note', textContent: `${many(cards.length, 'printing')}, the cheapest first by market price. Tap one to see ${inCanada() ? 'which Canadian shops have it' : 'where to buy it'}.` }), ...(cards.length > 24 ? [filter] : []), grid] : []),
+    ...(note ? [el('p', { className: 'note', role: 'status', textContent: note })] : !name && !names.length ? [el('p', { className: 'note', textContent: `Type the name of any Magic card. You get all its printings, and for each ${near?.cards.length ? `the live prices of ${near.cards.length} ${inCanada() ? 'Canadian shops' : `shops in ${countryOf(place)}`}` : 'the shops that may have it'}.` })] : []),
     ...(names.length > 1 || (names.length && !name) ? [el('h3', { textContent: name ? 'Other cards' : 'Which one?' }), el('div', { className: 'opts' }, ...names.filter(n => n !== name).map(n => el('button', { className: 'opt', textContent: n, onclick: () => choose(n) })))] : []));
   if (cards?.length) fill();
 }
 function drawBoxes() {
-  if (boxKind === 'cards') return;
+  if (boxKind === 'cards' || !near) return;
   showAge();
   if (!boxes) return $('boxList').replaceChildren(el('p', { className: 'note', textContent: loading || !boxError ? 'Loading boxes…' : `${boxError} Then tap Refresh.` }));
   const q = slug($('boxFind').value), what = boxKind === 'decks' ? 'Commander deck' : 'box', hits = boxes.sets.filter(g => g[boxKind]?.length && slug(g.set).includes(q)), one = hits.find(g => slug(g.set) === q) || (hits.length === 1 ? hits[0] : null);
   const others = hits.filter(g => g !== one).slice(0, 40).map(g => el('button', { className: 'opt', onclick: () => { $('boxFind').value = g.set; drawBoxes(); scrollTo(0, 0); } }, el('span', {}, g.set, el('small', { textContent: `${g.date.slice(0, 4)}, ${g[boxKind].length} ${what}${g[boxKind].length === 1 ? '' : what === 'box' ? 'es' : 's'}` }))));
   // Ordinary boxes before bundles, sealed boxes of decks before single decks, then by usual price.
   const usual = b => (boxKind === 'decks' ? deckTitle(b[1]).order : /\bbundle|fat pack/i.test(b[1]) ? 1 : 0) * 1e6 + (b[3] ?? b[2] ?? 1e5), open = [...$('boxList').querySelectorAll('details')].map(d => d.open), soon = one && one.date > new Date().toISOString().slice(0, 10);
-  const goods = one ? [...one[boxKind]].sort((a, b) => usual(a) - usual(b)).map(b => [b, askFaceToFace(one, b[1], deckIn(b[1]), b[3])]) : [];
-  $('boxList').replaceChildren(...(one ? [el('h2', { textContent: `${one.set}, ${one.date.slice(0, 4)}` }), soon ? el('p', { className: 'note', textContent: `Not out yet. Releases ${new Date(`${one.date}T12:00`).toLocaleDateString('en-CA', { month: 'long', day: 'numeric', year: 'numeric' })}, so these are pre-orders.` }) : '', whoHas(goods),
+  const goods = one ? [...one[boxKind]].sort((a, b) => usual(a) - usual(b)).map(b => [b, near.faceToFace ? askFaceToFace(one, b[1], deckIn(b[1]), b[3]) : {}]) : [];
+  $('boxList').replaceChildren(...(one ? [el('h2', { textContent: `${one.set}, ${one.date.slice(0, 4)}` }), soon ? el('p', { className: 'note', textContent: `Not out yet. Releases ${new Date(`${one.date}T12:00`).toLocaleDateString('en-CA', { month: 'long', day: 'numeric', year: 'numeric' })}, so these are pre-orders.` }) : '', near.boxes.length ? whoHas(goods) : el('p', { className: 'note', textContent: noneRead() }),
     ...goods.map(([b, face]) => boxCard(one, b, face)),
-    el('p', { className: 'note', textContent: 'Canadian dollars, before tax. "Cheapest" counts delivery to Ontario. Where a shop works that out at checkout, $17 is assumed. Prices can change, so check on the shop\u2019s page before you pay.' })] : []),
+    el('p', { className: 'note', textContent: near.boxes.length ? `${inCanada() ? 'Canadian dollars, before tax. ' : 'Taxes can be extra. '}"Cheapest" counts delivery to ${areaOf(place)}. Where a shop works that out at checkout, ${land().sign}${land().parcel} is assumed. Prices can change, so check on the shop\u2019s page before you pay.` : 'Prices and delivery are on each shop\u2019s own page. Taxes can be extra.' })] : []),
     ...(others.length ? [el('h3', { textContent: one ? 'Related sets' : q ? 'Choose a set' : 'Newest sets' }), el('div', { className: 'opts' }, ...others)] : []),
     ...(hits.length ? [] : [el('p', { className: 'note', textContent: `No ${what === 'box' ? 'boxes' : 'Commander decks'} found for that set. Try part of its name.` })]));
   $('boxList').querySelectorAll('details').forEach((d, i) => { d.open = !!open[i]; });
@@ -1834,7 +1874,7 @@ addEventListener('appinstalled', () => { $('install').hidden = true; });
 if ($('boxes')) { // Missing for a few minutes after an update, if the phone still holds the old page.
   let typing;
   $('boxFind').oninput = () => { clearTimeout(typing); typing = setTimeout(() => boxKind === 'cards' ? findSingle() : boxes ? drawBoxes() : openBoxes(), 400); };
-  $('boxRefresh').onclick = () => openBoxes(true);
+  $('boxRefresh').onclick = () => openBoxes(true); showPlace(); if ($('placeEdit')) $('placeEdit').onclick = choosePlace;
   $('boxKind').onclick = e => { if (e.target.dataset.k) { showKind(e.target.dataset.k); openBoxes(); } };
   // A tap that lands just after new prices came in was meant for what was there before.
   $('boxList').addEventListener('click', e => { if (boxKind !== 'cards' && Date.now() - moved < 500) { e.preventDefault(); e.stopPropagation(); } }, true);

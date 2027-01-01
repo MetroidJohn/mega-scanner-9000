@@ -69,9 +69,9 @@ export async function listCards(code, ask = true, most = Infinity) {
   } catch (e) { if (old && !old.tooMany) return fits(old); throw e; }
 }
 
-// Canadian dollars per US dollar, from the European Central Bank's daily rates.
+// Canadian dollars per US dollar, from the European Central Bank's daily rates, and in `to` the other currencies of Shop Search.
 export async function fetchRate() {
-  const { rates, date } = await (await fetchOk('https://api.frankfurter.dev/v1/latest?base=USD&symbols=CAD', 1, 8e3)).json();
+  const { rates, date } = await (await fetchOk('https://api.frankfurter.dev/v1/latest?base=USD&symbols=CAD,GBP,EUR,AUD,NZD,JPY', 1, 8e3)).json();
   if (!(rates?.CAD > 0)) throw new Error('No exchange rate');
-  return { cad: rates.CAD, date };
+  return { cad: rates.CAD, to: rates, date };
 }

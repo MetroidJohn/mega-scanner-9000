@@ -97,6 +97,7 @@ function bracket(d, draw) {
   const { least, why } = bracketOf(d.cards, d.combo), box = el('input', { type: 'checkbox', checked: !!d.combo, onchange: () => { change({ ...byId(d.id), combo: box.checked, at: Date.now() }); draw(); } });
   return el('div', { className: 'dkBracket' }, el('p', {}, pill(least, `Bracket ${least}: ${BRACKETS[least]}`), el('small', { textContent: least === 5 ? '' : 'or higher' })), ...why.map(w => el('p', { className: `dkWhy dkB${w.least}`, textContent: w.text })),
     el('p', { className: 'note', textContent: `${why.some(w => w.least > 2) ? '' : 'Nothing in it asks for a higher one. It is 1 if the theme matters more to you than winning. '}An estimate from the cards alone, by the rules of ${RULES_OF}. How the deck plays counts too, so talk about it at the table.` }),
+    el('p', { className: 'note' }, 'It knows about 150 well-known combos, collected from ', el('a', { href: 'https://commanderspellbook.com', target: '_blank', rel: 'noopener', textContent: 'Commander Spellbook' }), ' and EDHREC. There are many more.'),
     el('label', { className: 'dkLegal' }, box, 'It can win or lock the game with a combo of two cards'));
 }
 // ---------- one deck ----------

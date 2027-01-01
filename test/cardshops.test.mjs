@@ -1,7 +1,9 @@
 // node --test test/cardshops.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CARD_SHOPS, ask, bucket, compare, keyOf, pagesFor, readProduct, readSku, shipped } from '../js/cardshops.js';
+import { ask, bucket, compare, keyOf, pagesFor, readProduct, readSku, shipped } from '../js/cardshops.js';
+import { ONTARIO, nearby } from '../js/places.js';
+const { cards: CARD_SHOPS } = await nearby(ONTARIO);
 
 const card = (name, num, code, set) => ({ name, num, code, set }), TDM = 'Tarkir: Dragonstorm', assault = card('Dragonback Assault', '179', 'tdm', TDM), rare = { ...assault, num: '355' };
 const pages = (c, ...l) => pagesFor(c, l).map(p => `${p.handle}${p.foil == null ? '' : p.foil ? ' (foil)' : ' (regular)'}${p.sure ? '!' : ''}`);
@@ -75,10 +77,10 @@ test('asking: only pages that can be this card, each once, and a shop that does 
     return json(product(['Near Mint', url.includes('collect-edition') ? 200 : 300, true, url.includes('collect-edition') ? `MTG-TDM-179-${url.includes('foil') ? 'F-' : ''}AAAAAAAAAA-1` : 'TDM-179-EN-NF-1'])); };
   const again = globalThis.fetch;
   try {
-    let steps = 0; const answers = await ask(assault, () => { steps++; }), r = compare(answers, false); assert.equal(steps, CARD_SHOPS.length); assert.deepEqual(r.here.map(x => [x.shop.id, x.price]), [['collect', 2], ['house', 3]]); assert.deepEqual(r.quiet.map(x => x.shop.id), ['crypte']); assert.ok(r.none.some(x => x.shop.id === 'gamezilla'));
+    let steps = 0; const answers = await ask(assault, CARD_SHOPS, () => { steps++; }), r = compare(answers, false); assert.equal(steps, CARD_SHOPS.length); assert.deepEqual(r.here.map(x => [x.shop.id, x.price]), [['collect', 2], ['house', 3]]); assert.deepEqual(r.quiet.map(x => x.shop.id), ['crypte']); assert.ok(r.none.some(x => x.shop.id === 'gamezilla'));
     // The same card twice at a shop, sold out on the likelier page
-    const twice = await (async () => { globalThis.fetch = async url => url.endsWith(`/cards/names/${bucket('ox', 64)}.json`) ? json({ ox: { coin: ['tdm-7-tarkir-dragonstorm', '7-tarkir-dragonstorm', 'borderless-tarkir-dragonstorm'] } }) : url.includes('borderless') ? assert.fail('not needed') : json(product(['NM', url.includes('tdm-7') ? 100 : 150, !url.includes('tdm-7'), 'TDM-7-EN-NF-1'])); const keep = globalThis.fetch; const r = compare(await ask(card('Ox', '7', 'tdm', TDM)), false); assert.equal(keep, globalThis.fetch); return r; })(); assert.deepEqual(twice.here.map(x => x.price), [1.5]);
+    const twice = await (async () => { globalThis.fetch = async url => url.endsWith(`/cards/names/${bucket('ox', 64)}.json`) ? json({ ox: { coin: ['tdm-7-tarkir-dragonstorm', '7-tarkir-dragonstorm', 'borderless-tarkir-dragonstorm'] } }) : url.includes('borderless') ? assert.fail('not needed') : json(product(['NM', url.includes('tdm-7') ? 100 : 150, !url.includes('tdm-7'), 'TDM-7-EN-NF-1'])); const keep = globalThis.fetch; const r = compare(await ask(card('Ox', '7', 'tdm', TDM), CARD_SHOPS), false); assert.equal(keep, globalThis.fetch); return r; })(); assert.deepEqual(twice.here.map(x => x.price), [1.5]);
     globalThis.fetch = again; const n = asked.length; assert.ok(!asked.some(u => u.includes('355')) && asked.filter(u => u.includes('houseofcards')).length === 1, asked.join('\n')); assert.ok(asked.every(u => !u.includes('/products/') || u.endsWith('.js?country=CA')));
-    await ask(assault); assert.equal(asked.length, n + 1, 'the pages are remembered for a while; only the shop that did not answer is asked again');
+    await ask(assault, CARD_SHOPS); assert.equal(asked.length, n + 1, 'the pages are remembered for a while; only the shop that did not answer is asked again');
   } finally { globalThis.fetch = real; }
 });

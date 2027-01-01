@@ -115,7 +115,8 @@ dialog::backdrop { background:#000a; }
 .offer .buy { color:var(--go); font-weight:600; margin-top:6px; } .buy::after { content:' \203A'; } .tile .price { color:inherit; }
 details { margin-top:16px; border-top:1px solid var(--line); padding-top:4px; } summary { padding:12px 0; cursor:pointer; }
 .opts h3 { margin:10px 0 2px; font-size:16px; }
-#boxes { padding-top:4px; } #boxes h3 { margin:14px 0 8px; font-size:17px; } #boxes .rate { margin-top:8px; }
+#boxes { padding-top:4px; } .place { color:var(--dim); font-size:15px; margin:4px 0; } .place button { min-height:40px; padding:6px 12px; } .pick1 { display:block; margin:12px 0; } .pick1 span { display:block; color:var(--dim); font-size:14px; margin-bottom:4px; } .pick1 select { width:100%; min-height:48px; padding:10px 12px; font:inherit; color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:10px; }
+.box h4,.shops h4 { margin:12px 0 4px; font-size:14px; color:var(--dim); } #boxes h3 { margin:14px 0 8px; font-size:17px; } #boxes .rate { margin-top:8px; }
 .box { border:1px solid var(--line); border-radius:14px; padding:12px 14px; margin:12px 0; } #boxes .box h3 { margin:0 0 6px; } .box .note a { color:inherit; }
 .shop { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:10px 0; min-height:48px; border-top:1px solid var(--line); color:var(--text); text-decoration:none; }
 .shop b,.shop small { display:block; } .shop small { color:var(--dim); } .amount { font-weight:600; font-size:17px; text-align:right; white-space:nowrap; } .pick .amount { color:var(--ok); } .amount em { font-style:normal; font-size:14px; color:var(--go); } .gone { color:var(--dim); min-height:40px; padding:6px 0; font-size:15px; } .gone .amount { font-weight:400; font-size:15px; } .gone small { display:inline; margin-right:8px; }

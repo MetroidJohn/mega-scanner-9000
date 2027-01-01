@@ -10,7 +10,8 @@
 // OUT/names/<bucket>.json { key: { shop id: [rest, ...] } }: a page is at key-rest, or at what follows if the rest starts with "/"
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { CARD_SHOPS, bucket, keyOf } from '../js/cardshops.js';
+import { bucket, keyOf } from '../js/cardshops.js';
+import { everyShop } from '../js/places.js';
 import { slug } from '../js/facetoface.js';
 
 const FORMAT = 1;
@@ -211,7 +212,8 @@ async function readScryfall(ask, log) {
   return { names, sets, special };
 }
 
-export async function build({ out, last, keep, only, shops = CARD_SHOPS, ask = asker, pause, today = new Date().toISOString().slice(0, 10), log = console.error }) {
+export async function build({ out, last, keep, only, shops, ask = asker, pause, today = new Date().toISOString().slice(0, 10), log = console.error }) {
+  shops ||= (await everyShop()).cards;
   const json = f => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return null; } };
   const kept = async (name, load) => {
     if (keep && existsSync(`${keep}/${name}`)) return readFileSync(`${keep}/${name}`, 'utf8');
