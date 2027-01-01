@@ -1,7 +1,7 @@
 // node --test test/lifegame.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newGame, clean, started, seats, gain, poison, strike, out } from '../js/lifegame.js';
+import { newGame, clean, started, seats, gain, poison, strike, out, tidy, called, brief } from '../js/lifegame.js';
 
 test('how a game begins', () => {
   const c = newGame('commander', 4), d = newGame('duel', 2); assert.deepEqual(c.players.map(p => p.life), [40, 40, 40, 40]); assert.deepEqual(d.players.map(p => p.life), [20, 20]); assert.ok(!started(c));
@@ -22,4 +22,8 @@ test('poison and life', () => {
 test('only a game that makes sense is taken up again', () => {
   const g = newGame('commander', 6); assert.deepEqual(clean(JSON.parse(JSON.stringify(g))), g);
   for (const v of [null, {}, { kind: 'x', players: g.players }, { kind: 'duel', players: g.players }, { kind: 'commander', players: [] }, { kind: 'commander', players: [{}, {}] }, { kind: 'commander', players: g.players.slice(1) }]) assert.equal(clean(v), null);
+});
+test('names', () => {
+  const n = ['  Jin   Gitaxias ', '', undefined, 'A very long name indeed', '\u{1F409}\u{1F409} Dragon']; assert.deepEqual(n.map((_, i) => called(n, i)), ['Jin Gitaxias', 'Player 2', 'Player 3', 'A very long na', '\u{1F409}\u{1F409} Dragon']);
+  assert.deepEqual([brief(n, 0), brief(n, 1), brief(n, 4)], ['Jin', 'P2', '\u{1F409}\u{1F409}']); assert.equal(called(null, 5), 'Player 6'); assert.equal(tidy('   '), '');
 });
