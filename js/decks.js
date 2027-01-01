@@ -45,7 +45,7 @@ function own(c) {
   const img = el('img', { className: 'dkMine', alt: 'Your card' }); img.load = () => app.photo(place).then(url => { if (url) img.src = url; else img.remove(); }); return img;
 }
 // A pill in the color of a bracket. Those colors are none of Magic's own five.
-const pill = (n, text) => el('span', { className: `dkPill dkB${n}`, textContent: text }), tag = c => { const m = mark(c); return m && pill(m.least, `${m.what}${m.kind ? `: ${m.kind.toLowerCase()}` : ''}${m.least > 2 ? `, bracket ${m.least}${m.least < 5 ? '+' : ''}` : ''}`); };
+const pill = (n, text) => el('span', { className: `dkPill dkB${n}`, textContent: text }), tag = c => { const m = mark(c); return m && pill(m.least, `${m.what}${m.kind ? `: ${m.kind.toLowerCase()}` : ''}${m.least > 2 ? `, bracket ${m.least}${m.least < 5 ? '+' : ''}` : m.least === 1 ? ', ask at the table' : ''}`); };
 // - 2 +, for one card in a deck. after: when it has changed.
 function stepper(id, c, after) {
   const out = el('output'), box = el('span', { className: 'dkStep' }), less = el('button', { textContent: '\u2212', ariaLabel: `One ${D.front(c)} less` }), more = el('button', { textContent: '+', ariaLabel: `One more ${D.front(c)}` });

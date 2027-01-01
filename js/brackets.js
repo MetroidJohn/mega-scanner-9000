@@ -14,7 +14,9 @@ const CHANGERS = {
 };
 // Cards that by themselves regularly destroy, exile, bounce or lock four or more lands of each player, or change their mana. The page names only examples
 // (Armageddon, Ruination, Sunder, Winter Orb, Blood Moon); the others were picked by that description from those Scryfall's community tagged so.
-const DENIAL = list("Apocalypse|Armageddon|Back to Basics|Bearer of the Heavens|Bend or Break|Blood Moon|Boom|Burning of Xinye|Cataclysm|Catastrophe|Cleansing|Contamination|Death Cloud|Decree of Annihilation|Desolation Angel|Destructive Force|Devastating Dreams|Devastation|Dimensional Breach|Epicenter|Fall of the Thran|Global Ruin|Hall of Gemstone|Harbinger of the Seas|Hokori, Dust Drinker|Impending Disaster|Infernal Darkness|Jokulhaups|Keldon Firebombers|Magus of the Balance|Magus of the Moon|Mana Breach|Mana Vortex|Mist of Stagnation|Myojin of Infinite Rage|Naked Singularity|Obliterate|Overburden|Ravages of War|Realm Razer|Restore Balance|Rising Waters|Ritual of Subdual|Ruination|Soulscour|Stasis|Static Orb|Stoneshaker Shaman|Storm Cauldron|Sunder|Tectonic Break|Thoughts of Ruin|Wildfire|Winter Moon|Winter Orb|Worldfire|Worldpurge|Worldslayer");
+const DENIAL = list("Apocalypse|Armageddon|Back to Basics|Balancing Act|Bearer of the Heavens|Bend or Break|Blood Moon|Boom|Burning of Xinye|Cataclysm|Catastrophe|Cleansing|Contamination|Death Cloud|Decree of Annihilation|Desolation Angel|Destructive Force|Devastating Dreams|Devastation|Dimensional Breach|Epicenter|Fall of the Thran|Global Ruin|Hall of Gemstone|Harbinger of the Seas|Hokori, Dust Drinker|Impending Disaster|Infernal Darkness|Jokulhaups|Keldon Firebombers|Magus of the Balance|Magus of the Moon|Mana Breach|Mana Vortex|Mist of Stagnation|Myojin of Infinite Rage|Naked Singularity|Obliterate|Overburden|Ravages of War|Razia's Purification|Realm Razer|Restore Balance|Rising Waters|Ritual of Subdual|Ruination|Soulscour|Stasis|Static Orb|Stoneshaker Shaman|Storm Cauldron|Sunder|Sway of the Stars|Tectonic Break|Temporal Distortion|Thoughts of Ruin|Wildfire|Winter Moon|Winter Orb|Worldfire|Worldpurge|Worldslayer|Zhao, the Moon Slayer");
+// Those that hit the lands of one color. Nothing official is said about them and the lists of players differ, so they only get a word, and no bracket
+const ONE_COLOR = list('Acid Rain|Boil|Boiling Seas|Choke|Conversion|Curse of Marit Lage|Flashfires|Glaciers|Stench of Evil|Tsunami');
 const TURNS = list("Alchemist's Gambit|Alrund's Epiphany|Beacon of Tomorrows|Capture of Jingzhou|Chance for Glory|Expropriate|Final Fortune|Ichormoon Gauntlet|Karn's Temporal Sundering|Last Chance|Lighthouse Chronologist|Magistrate's Scepter|Magosi, the Waterveil|Medomai the Ageless|Nexus of Fate|Notorious Throng|Part the Waterveil|Plea for Power|Regenerations Restored|Rise of the Eldrazi|Sage of Hours|Savor the Moment|Search the City|Second Chance|Seedtime|Stitch in Time|Temporal Extortion|Temporal Manipulation|Temporal Mastery|Temporal Trespass|Time Sieve|Time Stretch|Time Warp|Timestream Navigator|Twice Upon a Time|Ugin's Nexus|Walk the Aeons|Wanderwine Prophets|Warrior's Oath|Wormfang Manta");
 // The two-card combo that page names. All others are only known to whoever built the deck.
 const COMBOS = [["Thassa's Oracle", ['Demonic Consultation', 'Tainted Pact']]];
@@ -26,18 +28,20 @@ const face = c => c.name.split(' // ')[0], kindOf = name => Object.keys(CHANGERS
 export function mark(c) {
   const name = face(c), kind = kindOf(name);
   if (DENIAL.includes(name)) return { what: 'Mass land denial', kind: '', least: 5 };
+  if (ONE_COLOR.includes(name)) return { what: 'Hits the lands of one color', kind: '', least: 1 };
   if (c.gc ?? !!kind) return { what: 'Game Changer', kind: kind || '', least: kind === 'Fast mana' ? 4 : 3 };
   return c.turn || TURNS.includes(name) ? { what: 'Extra turn', kind: '', least: 2 } : null;
 }
 // The bracket of a deck: { least, why }, with the reasons as sentences. combo: its owner says that it has a two-card combo.
 export function bracketOf(cards, combo = false) {
   const has = what => cards.filter(c => mark(c)?.what === what), named = l => l.map(face).join(', '), many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`, why = [], names = new Set(cards.map(face));
-  const changers = has('Game Changer'), fast = changers.filter(c => mark(c).kind === 'Fast mana'), turns = has('Extra turn'), denial = has('Mass land denial'), pair = COMBOS.flatMap(([a, l]) => names.has(a) ? l.filter(b => names.has(b)).map(b => `${a} and ${b}`) : []); let least = 2;
+  const changers = has('Game Changer'), fast = changers.filter(c => mark(c).kind === 'Fast mana'), turns = has('Extra turn'), denial = has('Mass land denial'), one = has('Hits the lands of one color'), pair = COMBOS.flatMap(([a, l]) => names.has(a) ? l.filter(b => names.has(b)).map(b => `${a} and ${b}`) : []); let least = 2;
   const need = (n, text) => { least = Math.max(least, n); why.push({ least: n, text }); };
   if (denial.length) need(5, `Mass land denial: ${named(denial)}.`);
   if (changers.length) need(changers.length > 6 ? 5 : changers.length > 3 ? 4 : 3, `${many(changers.length, 'Game Changer')}: ${named(changers)}.`);
   if (fast.length) need(fast.length > 3 ? 5 : 4, `${many(fast.length, 'Game Changer is', 'Game Changers are')} permanent fast mana: ${named(fast)}.`);
   if (pair.length || combo) need(4, `A two-card combo${pair.length ? `: ${pair.join('; ')}` : ', as you said'}.`);
   if (turns.length) need(turns.length > 1 ? 4 : 2, `${many(turns.length, 'extra-turn card')}: ${named(turns)}.${turns.length === 1 ? ' One is fine in every bracket, unless you use it again and again.' : ''}`);
+  if (one.length) need(1, `${named(one)}: hits the lands of one color. Many players count that as land denial, so ask at the table.`);
   return { least, why: why.sort((a, b) => b.least - a.least) };
 }
